@@ -3,11 +3,29 @@
 A local StarCraft II replay coaching tool, beginning with deterministic TvZ
 replay analysis.
 
-The current code is a validated extraction spike. See
-[`docs/spikes/tvz-replay-extraction.md`](docs/spikes/tvz-replay-extraction.md)
-for its results and limitations.
+The MVP is a local, deterministic TvZ coaching workflow. It imports professional
+replays, proposes explainable Build Families, derives supply-led build orders and
+timestamp-led benchmarks, then identifies the earliest supported build-execution
+mistake in a selected Player replay. Replay data never leaves the computer.
 
 ```sh
 UV_CACHE_DIR=/tmp/uv-cache uv sync --group dev
 UV_CACHE_DIR=/tmp/uv-cache uv run pytest
+UV_CACHE_DIR=/tmp/uv-cache uv run sc2-improver serve
 ```
+
+The server opens `http://127.0.0.1:8765/` and stores its movable library under
+`.sc2-improver-data/`. Use `--data-dir /some/other/path` to override that root,
+or `--no-browser` when running on Linux without a desktop session.
+
+The four stages are:
+
+1. Import a directory of professional reference replays.
+2. Inspect, rename, merge, or split automatically proposed Build Families.
+3. Select the intended family, difficulty, and one practice replay.
+4. Review one earliest Meaningful Divergence, its causal evidence, the automatic
+   Adaptation Point, and timestamp benchmarks.
+
+Only TvZ is analyzed in this vertical slice. See
+[`docs/spikes/tvz-replay-extraction.md`](docs/spikes/tvz-replay-extraction.md)
+for parser findings and known replay-data limits.
