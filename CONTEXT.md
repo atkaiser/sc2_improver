@@ -36,13 +36,13 @@ The real Build Execution that is most representative of a Build Family. Its acti
 
 ## Build Plan
 
-A flexible, representative sequence of actions derived from a Build Family for the Player to follow. Instructions combine supply triggers, approximate timing ranges, and prerequisites rather than prescribing exact timestamps.
+A flexible, representative sequence of actions derived from a Build Family for the Player to follow. Supply is the primary cue for each action; approximate clock time and prerequisites provide secondary context rather than false precision.
 
 A Build Plan covers the opening through the first committed transition or planned move-out, commonly through establishing two bases and their production and sometimes a third base. It never attempts to describe the whole game or extend beyond four bases.
 
 ## Benchmark
 
-An expected game state near a meaningful point in a Build Plan. Benchmarks may use strategic milestones or clock times and may include economy, army, production, technology, upgrades, and resources.
+An expected game state at a clock time or meaningful milestone in a Build Plan. Clock time is the primary cue for time-based Benchmarks, which may include economy, army, production, technology, upgrades, and resources.
 
 ## Adaptation Point
 
