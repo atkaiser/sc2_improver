@@ -18,7 +18,7 @@ A Player-supplied set of Pro Replays from which the tool discovers and summarize
 
 ## Build Family
 
-A group of strategically equivalent professional executions for one Matchup. A family includes the intended strategic transition, not merely a shared opening. Members may differ in harmless reactions and ordering details while sharing that commitment. Executions from different Matchups never belong to the same family.
+A group of strategically equivalent professional executions for one Matchup. A family includes the intended strategic transition, not merely a shared opening. Opening shape, first air unit, third-base timing band, and intended production transition may distinguish TvZ families; incidental defensive reactions do not by themselves. Executions from different Matchups never belong to the same family.
 
 ## Build Execution
 
@@ -50,7 +50,7 @@ A Player-selected difficulty setting that controls whether a Player's Build Exec
 
 ## Cluster
 
-A tool-proposed grouping of Build Executions that is presented as a candidate Build Family. Clustering and initial naming are automatic; the Player may optionally rename, merge, or split the result.
+A tool-proposed grouping of Build Executions that is presented as a candidate Build Family. Clustering and initial naming are automatic, and each Cluster explains its defining evidence, tolerated variation, and confidence. The Player may optionally rename, merge, or split the result.
 
 ## Diagnostic Confidence
 
