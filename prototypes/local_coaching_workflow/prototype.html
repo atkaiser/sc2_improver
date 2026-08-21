@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SC2 Improver — Workflow prototype</title>
+  <!-- Three variants of the complete local coaching workflow, switchable via ?variant=, on a throwaway prototype route. -->
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #080d13;
+      --panel: #101923;
+      --panel-2: #16222e;
+      --line: #283849;
+      --text: #ecf3f8;
+      --muted: #91a4b5;
+      --cyan: #54d8ff;
+      --blue: #4c85ff;
+      --orange: #ffad5c;
+      --green: #66d59a;
+      --red: #ff7777;
+      --shadow: 0 18px 50px rgba(0, 0, 0, .36);
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 320px; background: var(--bg); color: var(--text); font: 15px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; }
+    button, select, input { font: inherit; }
+    button { cursor: pointer; }
+    .app { min-height: 100vh; padding-bottom: 110px; }
+    .eyebrow { color: var(--cyan); font-size: 11px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+    .muted { color: var(--muted); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; }
+    .pill.good { color: var(--green); border-color: rgba(102, 213, 154, .35); background: rgba(102, 213, 154, .08); }
+    .pill.warn { color: var(--orange); border-color: rgba(255, 173, 92, .35); background: rgba(255, 173, 92, .08); }
+    .button { border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); color: var(--text); padding: 9px 13px; }
+    .button:hover { border-color: var(--cyan); }
+    .button.primary { border-color: transparent; background: var(--blue); font-weight: 750; }
+    .button.ghost { background: transparent; }
+    .button.small { padding: 6px 9px; font-size: 12px; }
+    .card { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
+    .card-pad { padding: 20px; }
+    .stack { display: grid; gap: 14px; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { font-size: clamp(27px, 4vw, 42px); line-height: 1.08; letter-spacing: -.035em; }
+    h2 { font-size: 20px; letter-spacing: -.02em; }
+    h3 { font-size: 14px; }
+    .metric { font-size: 26px; font-weight: 800; letter-spacing: -.04em; }
+    .metric-label { color: var(--muted); font-size: 12px; }
+    .hairline { height: 1px; background: var(--line); }
+    .progress { height: 7px; overflow: hidden; border-radius: 999px; background: #263441; }
+    .progress > i { display: block; height: 100%; border-radius: inherit; background: var(--cyan); }
+
+    /* Variant A: guided stepper */
+    .guided-shell { display: grid; grid-template-columns: 260px minmax(0, 1fr); min-height: 100vh; }
+    .guided-nav { position: sticky; top: 0; height: 100vh; padding: 28px 22px; border-right: 1px solid var(--line); background: #0c141d; }
+    .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 42px; font-weight: 900; letter-spacing: .02em; }
+    .brand-mark { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--cyan); border-radius: 8px; color: var(--cyan); }
+    .steps { display: grid; gap: 7px; }
+    .step { display: grid; grid-template-columns: 30px 1fr; gap: 10px; align-items: center; padding: 11px; border-radius: 10px; color: var(--muted); }
+    .step.active { color: var(--text); background: #172431; }
+    .step.done .step-num { background: var(--green); color: #07130d; border-color: var(--green); }
+    .step-num { display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 50%; font-size: 12px; font-weight: 800; }
+    .guided-main { padding: 34px clamp(24px, 5vw, 72px); }
+    .guided-top { display: flex; justify-content: space-between; gap: 18px; align-items: center; margin-bottom: 32px; }
+    .guided-grid { display: grid; grid-template-columns: 1.35fr .85fr; gap: 18px; }
+    .build-row { display: grid; grid-template-columns: 1fr auto; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+    .build-row:last-child { border-bottom: 0; }
+    .build-title { font-weight: 760; }
+    .timeline { display: grid; gap: 0; }
+    .timeline-row { display: grid; grid-template-columns: 70px 20px 1fr; gap: 12px; min-height: 64px; }
+    .supply-cue { display: grid; align-content: start; justify-items: center; padding: 6px 5px; border: 1px solid rgba(84, 216, 255, .3); border-radius: 9px; background: rgba(84, 216, 255, .08); color: var(--cyan); }
+    .supply-cue strong { font-size: 22px; line-height: 1; }
+    .supply-cue small { margin-top: 3px; color: var(--muted); font-size: 9px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+    .timeline-dot { position: relative; width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: var(--cyan); }
+    .timeline-dot::after { content: ''; position: absolute; top: 12px; left: 4px; width: 2px; height: 38px; background: var(--line); }
+    .timeline-row:last-child .timeline-dot::after { display: none; }
+    .diagnosis-callout { border-left: 3px solid var(--orange); padding: 14px 16px; background: rgba(255, 173, 92, .08); }
+    .benchmark-row { display: grid; grid-template-columns: 62px 1fr; gap: 13px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+    .benchmark-row:last-child { border-bottom: 0; }
+    .benchmark-time { color: var(--orange); font-size: 19px; font-weight: 850; }
+
+    /* Variant B: dense workbench */
+    .workbench { min-height: 100vh; background: #080b0f; }
+    .workbench-bar { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 11px 16px; border-bottom: 1px solid #34404b; background: #171c22; }
+    .workbench-grid { display: grid; grid-template-columns: 270px minmax(430px, 1fr) 340px; min-height: calc(100vh - 57px); }
+    .workbench-pane { border-right: 1px solid #34404b; padding: 16px; overflow: auto; }
+    .workbench-pane:last-child { border-right: 0; }
+    .wb-section { margin-bottom: 22px; }
+    .wb-section-title { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; color: #aab7c3; font-size: 11px; font-weight: 850; letter-spacing: .12em; text-transform: uppercase; }
+    .family-item { padding: 10px; margin: 0 -4px 4px; border: 1px solid transparent; border-radius: 7px; }
+    .family-item.active { border-color: #4d6980; background: #1b2731; }
+    .family-meta { display: flex; gap: 8px; color: var(--muted); font-size: 11px; margin-top: 3px; }
+    .wb-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .wb-table th { color: var(--muted); font-size: 10px; letter-spacing: .1em; text-align: left; text-transform: uppercase; }
+    .wb-table th, .wb-table td { padding: 9px 8px; border-bottom: 1px solid #26313a; }
+    .status-on { color: var(--green); }
+    .status-late { color: var(--orange); }
+    .evidence { padding: 10px 0; border-bottom: 1px solid #26313a; }
+    .evidence strong { display: block; margin-bottom: 4px; }
+    .confidence { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; }
+
+    /* Variant C: focused coaching session */
+    .coach { min-height: 100vh; background: radial-gradient(circle at 82% 2%, rgba(76, 133, 255, .18), transparent 32%), #f4f0e7; color: #16212b; }
+    .coach .muted { color: #697783; }
+    .coach-header { display: flex; align-items: center; justify-content: space-between; gap: 18px; max-width: 1180px; margin: 0 auto; padding: 22px 28px; }
+    .coach .brand-mark { border-color: #2458bf; color: #2458bf; }
+    .coach-main { max-width: 1180px; margin: 0 auto; padding: 28px 28px 80px; }
+    .coach-hero { display: grid; grid-template-columns: 1.2fr .8fr; gap: 40px; align-items: end; padding: 44px 0 38px; }
+    .coach h1 { max-width: 700px; font-size: clamp(38px, 6vw, 70px); }
+    .coach-primary { border: 0; border-radius: 999px; padding: 13px 19px; background: #16212b; color: white; font-weight: 800; }
+    .coach-secondary { border: 1px solid #bdc5c9; border-radius: 999px; padding: 12px 18px; background: transparent; color: #16212b; }
+    .coach-board { overflow: hidden; border: 1px solid #d3d0c8; border-radius: 24px; background: rgba(255,255,255,.72); box-shadow: 0 24px 60px rgba(45, 53, 58, .12); }
+    .coach-board-top { display: grid; grid-template-columns: 1fr auto; gap: 20px; padding: 24px 26px; border-bottom: 1px solid #d9d6ce; }
+    .coach-board-body { display: grid; grid-template-columns: 1fr 1fr; }
+    .coach-column { padding: 26px; }
+    .coach-column + .coach-column { border-left: 1px solid #d9d6ce; background: #fcfaf5; }
+    .coach-plan-step { display: grid; grid-template-columns: 55px 1fr; gap: 16px; padding: 13px 0; border-bottom: 1px solid #dfdcd4; }
+    .coach-plan-step:last-child { border-bottom: 0; }
+    .coach-time { color: #2458bf; font-weight: 850; }
+    .coach-alert { margin: 18px 0; padding: 18px; border-radius: 15px; background: #fff0d9; }
+    .coach .progress { background: #d7d5ce; }
+    .coach .progress > i { background: #2458bf; }
+
+    /* Prototype controls */
+    .prototype-switcher { position: fixed; z-index: 1000; left: 50%; bottom: 18px; transform: translateX(-50%); display: grid; grid-template-columns: 42px minmax(220px, auto) 42px; align-items: center; overflow: hidden; border: 1px solid #60758a; border-radius: 999px; background: #06101a; color: white; box-shadow: 0 15px 44px rgba(0,0,0,.5); }
+    .prototype-switcher button { height: 44px; border: 0; background: transparent; color: white; font-size: 20px; }
+    .prototype-switcher button:hover { background: #15293b; }
+    .variant-label { padding: 0 16px; text-align: center; font-size: 13px; font-weight: 780; }
+    .prototype-state { position: fixed; z-index: 900; right: 18px; bottom: 20px; width: 240px; border: 1px solid #60758a; border-radius: 10px; background: #06101a; color: white; box-shadow: var(--shadow); font-size: 11px; }
+    .prototype-state summary { padding: 10px 12px; cursor: pointer; font-weight: 800; }
+    .prototype-state pre { max-height: 220px; overflow: auto; margin: 0; padding: 0 12px 12px; color: #a9dced; white-space: pre-wrap; }
+    .toast { position: fixed; z-index: 1100; top: 18px; left: 50%; transform: translate(-50%, -20px); padding: 10px 14px; border-radius: 9px; background: #e8f9ef; color: #123a25; opacity: 0; transition: .2s ease; }
+    .toast.show { transform: translate(-50%, 0); opacity: 1; }
+
+    @media (max-width: 950px) {
+      .guided-shell, .workbench-grid, .coach-hero, .coach-board-body { grid-template-columns: 1fr; }
+      .guided-nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+      .steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .step { grid-template-columns: 1fr; font-size: 11px; }
+      .guided-grid { grid-template-columns: 1fr; }
+      .workbench-pane { border-right: 0; border-bottom: 1px solid #34404b; }
+      .coach-column + .coach-column { border-left: 0; border-top: 1px solid #d9d6ce; }
+      .prototype-state { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main id="root"></main>
+  <div class="toast" id="toast"></div>
+  <details class="prototype-state" open>
+    <summary>Prototype state</summary>
+    <pre id="state-output"></pre>
+  </details>
+  <nav class="prototype-switcher" aria-label="Prototype variants">
+    <button id="previous-variant" aria-label="Previous variant">←</button>
+    <div class="variant-label" id="variant-label"></div>
+    <button id="next-variant" aria-label="Next variant">→</button>
+  </nav>
+
+  <script>
+    const variants = [
+      { key: 'A', name: 'Guided steps' },
+      { key: 'B', name: 'Analyst workbench' },
+      { key: 'C', name: 'Coaching session' },
+    ];
+
+    const state = {
+      libraryReplays: 327,
+      tvzExecutions: 96,
+      selectedFamily: '3CC Marine–Tank',
+      tolerance: 'Normal',
+      playerReplay: 'Alex vs Lambo — Washout LE',
+      adaptationPoint: '05:18',
+      diagnosis: 'Factory started after the third Command Center',
+      confidence: 82,
+    };
+
+    const families = [
+      ['3CC Marine–Tank', '18 executions', 'High confidence'],
+      ['2-1-1 Marine Drop', '14 executions', 'High confidence'],
+      ['Hellion–Banshee', '11 executions', 'Medium confidence'],
+      ['2-Rax Reaper', '7 executions', 'Medium confidence'],
+    ];
+
+    const plan = [
+      ['1:11', '16', 'Barracks'],
+      ['1:39', '19', 'Command Center'],
+      ['2:16', '20', 'Factory after CC starts'],
+      ['3:32', '32', 'Third Command Center'],
+      ['4:18', '38', 'Barracks 2 and 3'],
+      ['6:45', '—', 'First Marine–Tank move-out'],
+    ];
+
+    function currentVariant() {
+      const requested = new URLSearchParams(location.search).get('variant')?.toUpperCase();
+      return variants.some(v => v.key === requested) ? requested : 'A';
+    }
+
+    function variantA() {
+      return `
+        <div class="app guided-shell">
+          <aside class="guided-nav">
+            <div class="brand"><span class="brand-mark">S2</span> SC2 Improver</div>
+            <div class="steps">
+              <div class="step done"><span class="step-num">✓</span><span><strong>Replay library</strong><br><small>327 imported</small></span></div>
+              <div class="step done"><span class="step-num">✓</span><span><strong>Choose a build</strong><br><small>${state.selectedFamily}</small></span></div>
+              <div class="step done"><span class="step-num">✓</span><span><strong>Load your replay</strong><br><small>Ready</small></span></div>
+              <div class="step active"><span class="step-num">4</span><span><strong>Review coaching</strong><br><small>1 root mistake</small></span></div>
+            </div>
+          </aside>
+          <section class="guided-main">
+            <header class="guided-top">
+              <div><div class="eyebrow">Step 4 of 4</div><h1>Review your first meaningful divergence</h1></div>
+              <button class="button" data-action="import">Import more pro replays</button>
+            </header>
+            <div class="guided-grid">
+              <div class="stack">
+                <article class="card card-pad">
+                  <div style="display:flex;justify-content:space-between;gap:12px;align-items:start">
+                    <div><div class="eyebrow">Compared with</div><h2>${state.selectedFamily}</h2><p class="muted">Representative: Cure vs Solar · Rainfall LE</p></div>
+                    <span class="pill good">18 executions</span>
+                  </div>
+                  <div class="hairline"></div>
+                  <div style="display:flex;justify-content:space-between;gap:12px;margin:16px 0">
+                    <div><strong>Supply-led build plan</strong><br><small class="muted">Act on supply; use time as a secondary check</small></div>
+                    <button class="button small ghost" data-action="copy">Copy plain text</button>
+                  </div>
+                  <div class="timeline">
+                    ${plan.map(([time, supply, action]) => `<div class="timeline-row"><span class="supply-cue"><strong>${supply === '—' ? 'GO' : supply}</strong><small>${supply === '—' ? 'milestone' : 'supply'}</small></span><span class="timeline-dot"></span><span><strong>${action}</strong><br><small class="muted">Typical clock time ${time}${action.includes('after') ? ' · prerequisite matters first' : ''}</small></span></div>`).join('')}
+                  </div>
+                </article>
+              </div>
+              <aside class="stack">
+                <article class="card card-pad">
+                  <div class="eyebrow">Your replay</div><h2>${state.playerReplay}</h2>
+                  <label class="muted" for="guided-difficulty">Tolerance</label>
+                  <select id="guided-difficulty" data-action="difficulty" style="width:100%;margin:7px 0 16px;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--panel-2);color:white">
+                    ${['Easy','Normal','Hard'].map(x => `<option ${x === state.tolerance ? 'selected' : ''}>${x}</option>`).join('')}
+                  </select>
+                  <div class="diagnosis-callout"><strong>${state.diagnosis}</strong><p class="muted" style="margin:7px 0 0">The Factory was 31 seconds later than common family variation, delaying the first two Tanks and your move-out.</p></div>
+                  <p style="margin:16px 0 6px"><strong>${state.confidence}% confidence</strong></p>
+                  <div class="progress"><i style="width:${state.confidence}%"></i></div>
+                </article>
+                <article class="card card-pad">
+                  <div class="eyebrow">Adaptation boundary</div><h2>${state.adaptationPoint}</h2>
+                  <p class="muted">Roach pressure made the original plan unreliable after this moment.</p>
+                  <input data-action="adaptation" type="range" min="250" max="390" value="318" style="width:100%">
+                  <button class="button small ghost" data-action="dismiss">Dismiss adaptation point</button>
+                </article>
+                <article class="card card-pad">
+                  <div class="eyebrow" style="color:var(--orange)">Time-led benchmarks</div><h2>Check your game state</h2>
+                  <div class="benchmark-row"><span class="benchmark-time mono">5:00</span><span><strong>44 SCVs · 3 Command Centers</strong><br><small class="muted">16 Marines · Factory producing</small></span></div>
+                  <div class="benchmark-row"><span class="benchmark-time mono">6:00</span><span><strong>52 SCVs · 3 Barracks</strong><br><small class="muted">25 Marines · 2 Tanks · Stim researching</small></span></div>
+                  <div class="benchmark-row"><span class="benchmark-time mono">7:00</span><span><strong>60 SCVs · move-out ready</strong><br><small class="muted">31 Marines · 2 Tanks · Medivacs starting</small></span></div>
+                </article>
+              </aside>
+            </div>
+          </section>
+        </div>`;
+    }
+
+    function variantB() {
+      return `
+        <div class="app workbench">
+          <header class="workbench-bar">
+            <div class="brand" style="margin:0"><span class="brand-mark">S2</span> Replay Workbench <span class="pill">TvZ · patch 5.0.16</span></div>
+            <div style="display:flex;gap:8px"><button class="button small" data-action="import">+ Pro replays</button><button class="button small primary" data-action="player">Analyze player replay</button></div>
+          </header>
+          <div class="workbench-grid">
+            <aside class="workbench-pane">
+              <section class="wb-section"><div class="wb-section-title"><span>Library</span><span>327</span></div><div class="muted">96 TvZ · 9 maps<br>Last updated 12 min ago</div></section>
+              <section class="wb-section"><div class="wb-section-title"><span>Build families</span><button class="button small ghost">Edit groups</button></div>
+                ${families.map(([name,count,confidence]) => `<div class="family-item ${name === state.selectedFamily ? 'active' : ''}" data-family="${name}"><strong>${name}</strong><div class="family-meta"><span>${count}</span><span>·</span><span>${confidence}</span></div></div>`).join('')}
+              </section>
+              <section class="wb-section"><div class="wb-section-title">Corrections</div><div class="pill warn">1 split needs review</div></section>
+            </aside>
+            <section class="workbench-pane">
+              <div style="display:flex;justify-content:space-between;gap:16px;align-items:start;margin-bottom:18px">
+                <div><div class="eyebrow">Selected family</div><h1 style="font-size:30px;margin:5px 0">${state.selectedFamily}</h1><div class="muted">Representative: Cure vs Solar · Rainfall LE</div></div>
+                <button class="button small" data-action="copy">Copy plan</button>
+              </div>
+              <table class="wb-table"><thead><tr><th>Time</th><th>Supply</th><th>Action</th><th>Player</th></tr></thead><tbody>
+                ${plan.map(([time,supply,action],i) => `<tr><td class="mono">${time}</td><td>${supply}</td><td>${action}</td><td class="${i===2?'status-late':'status-on'}">${i===2?'2:47 · late':'on plan'}</td></tr>`).join('')}
+              </tbody></table>
+              <div class="wb-section" style="margin-top:28px"><div class="wb-section-title">Benchmarks</div>
+                <table class="wb-table"><tbody><tr><td>5:00 economy</td><td>44 SCVs · 3 CC</td><td class="status-on">Matched</td></tr><tr><td>5:30 production</td><td>3 Barracks · Factory</td><td class="status-late">Factory late</td></tr><tr><td>6:45 move-out</td><td>31 Marines · 2 Tanks</td><td class="status-late">-2 Tanks</td></tr></tbody></table>
+              </div>
+            </section>
+            <aside class="workbench-pane">
+              <div class="wb-section-title">Diagnosis</div><h2>${state.diagnosis}</h2><p class="muted">Earliest candidate outside ${state.tolerance.toLowerCase()} tolerance.</p>
+              <div class="confidence"><div class="progress"><i style="width:${state.confidence}%"></i></div><strong>${state.confidence}%</strong></div>
+              <div class="wb-section" style="margin-top:25px"><div class="wb-section-title">Causal evidence</div>
+                <div class="evidence"><strong>Factory · +31 sec</strong><span class="muted">Outside 88% of family executions</span></div>
+                <div class="evidence"><strong>Tank 1 · +34 sec</strong><span class="muted">Downstream symptom</span></div>
+                <div class="evidence"><strong>Move-out · -2 Tanks</strong><span class="muted">Missed benchmark</span></div>
+              </div>
+              <div class="wb-section"><div class="wb-section-title">Adaptation point</div><div style="display:flex;gap:8px;align-items:center"><input class="mono" value="${state.adaptationPoint}" style="width:76px;padding:7px;border:1px solid var(--line);border-radius:6px;background:#111820;color:white"><button class="button small">Apply</button></div><p class="muted">Roach pressure enters vision.</p></div>
+              <div class="wb-section"><div class="wb-section-title">Alternative cause</div><div class="evidence"><strong>Supply block at 3:04</strong><span class="muted">29% confidence · low impact</span></div></div>
+            </aside>
+          </div>
+        </div>`;
+    }
+
+    function variantC() {
+      return `
+        <div class="app coach">
+          <header class="coach-header"><div class="brand" style="margin:0"><span class="brand-mark">S2</span> SC2 Improver</div><div><button class="coach-secondary" data-action="import">Update pro library</button></div></header>
+          <section class="coach-main">
+            <div class="coach-hero">
+              <div><div class="eyebrow" style="color:#2458bf">Today’s practice</div><h1>Make your Factory timing automatic.</h1><p class="muted" style="font-size:18px;max-width:610px">Your latest replay followed ${state.selectedFamily} until one production delay cascaded into the move-out.</p></div>
+              <div><button class="coach-primary" data-action="player">Analyze another replay</button> <button class="coach-secondary" data-action="copy">Copy build</button></div>
+            </div>
+            <article class="coach-board">
+              <header class="coach-board-top"><div><div class="eyebrow" style="color:#2458bf">Practice build</div><h2 style="font-size:26px;margin:4px 0">${state.selectedFamily}</h2><span class="muted">Cure vs Solar · 18 reference executions</span></div><div><span class="pill" style="color:#2458bf;border-color:#9fb5df">${state.tolerance} tolerance</span></div></header>
+              <div class="coach-board-body">
+                <section class="coach-column"><h3>Opening rhythm</h3>
+                  ${plan.slice(0,5).map(([time,supply,action]) => `<div class="coach-plan-step"><span class="coach-time mono">${time}</span><span><strong>${action}</strong><br><small class="muted">${supply} supply</small></span></div>`).join('')}
+                </section>
+                <section class="coach-column"><div class="eyebrow" style="color:#a25300">First meaningful divergence</div><h2 style="font-size:30px;margin:8px 0">Factory after the third CC</h2>
+                  <div class="coach-alert"><strong>Why it mattered</strong><p style="margin:7px 0 0">The 31-second delay propagated cleanly: Tank 1 was 34 seconds late, Tank 2 missed the 6:45 move-out, and the attack arrived without its planned anchor.</p></div>
+                  <p><strong>${state.confidence}% confidence</strong></p><div class="progress"><i style="width:${state.confidence}%"></i></div>
+                  <div style="margin-top:25px"><h3>Comparison stops at ${state.adaptationPoint}</h3><p class="muted">Roach pressure forced adaptation. Later differences are not graded.</p><button class="coach-secondary" data-action="adaptation">Adjust cutoff</button></div>
+                </section>
+              </div>
+            </article>
+          </section>
+        </div>`;
+    }
+
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      toast.textContent = message;
+      toast.classList.add('show');
+      clearTimeout(showToast.timer);
+      showToast.timer = setTimeout(() => toast.classList.remove('show'), 1700);
+    }
+
+    function render() {
+      const variant = currentVariant();
+      document.getElementById('root').innerHTML = variant === 'A' ? variantA() : variant === 'B' ? variantB() : variantC();
+      const descriptor = variants.find(v => v.key === variant);
+      document.getElementById('variant-label').textContent = `${descriptor.key} (${descriptor.name})`;
+      document.getElementById('state-output').textContent = JSON.stringify({ variant, ...state }, null, 2);
+    }
+
+    function cycle(direction) {
+      const index = variants.findIndex(v => v.key === currentVariant());
+      const next = variants[(index + direction + variants.length) % variants.length];
+      const params = new URLSearchParams(location.search);
+      params.set('variant', next.key);
+      history.replaceState(null, '', `${location.pathname}?${params}`);
+      render();
+    }
+
+    document.getElementById('previous-variant').addEventListener('click', () => cycle(-1));
+    document.getElementById('next-variant').addEventListener('click', () => cycle(1));
+    addEventListener('popstate', render);
+    addEventListener('keydown', event => {
+      if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable) return;
+      if (event.key === 'ArrowLeft') cycle(-1);
+      if (event.key === 'ArrowRight') cycle(1);
+    });
+    document.addEventListener('change', event => {
+      if (event.target.dataset.action === 'difficulty') { state.tolerance = event.target.value; render(); }
+      if (event.target.dataset.action === 'adaptation') { state.adaptationPoint = `${Math.floor(event.target.value/60).toString().padStart(2,'0')}:${(event.target.value%60).toString().padStart(2,'0')}`; render(); }
+    });
+    document.addEventListener('click', event => {
+      const family = event.target.closest('[data-family]');
+      if (family) { state.selectedFamily = family.dataset.family; render(); return; }
+      const action = event.target.closest('[data-action]')?.dataset.action;
+      if (!action) return;
+      const messages = {
+        import: 'Prototype: replay folder chooser would open',
+        player: 'Prototype: player replay chooser would open',
+        copy: 'Plain-text build copied (simulated)',
+        dismiss: 'Adaptation point dismissed (simulated)',
+        adaptation: 'Adaptation adjustment control shown',
+      };
+      showToast(messages[action] || 'Prototype action');
+    });
+
+    render();
+  </script>
+</body>
+</html>
