@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Meaningful Divergence logic prototype</title>
+  <style>
+    :root{--ink:#17211b;--muted:#667269;--line:#d8ded9;--paper:#f4f6f1;--card:#fff;--accent:#2b6e49;--soft:#e7f1ea;--bad:#a13b31;--badsoft:#fae9e6;--warn:#8d681c;--warnsoft:#fff5d7;--blue:#2d5f86;--bluesoft:#e8f1f7}
+    *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:1180px;margin:auto;padding:38px 22px 72px}
+    h1{max-width:930px;margin:7px 0 10px;font-size:clamp(31px,5vw,49px);line-height:1.04;letter-spacing:-.035em}h2{margin:0 0 12px;font-size:21px}h3{margin:0;font-size:16px}p{margin:7px 0}.lede{max-width:940px;color:var(--muted);font-size:17px}.eyebrow{color:var(--accent);font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+    .panel{margin-top:20px;padding:22px;border:1px solid var(--line);border-radius:14px;background:var(--card);box-shadow:0 5px 20px #1c2d2210}.controls{display:grid;grid-template-columns:2fr 1fr 1fr;gap:18px;align-items:end}label{display:block;margin-bottom:6px;color:var(--muted);font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}select,button{min-height:40px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font:inherit}select{width:100%;padding:7px 10px}button{padding:8px 13px;cursor:pointer;font-weight:700}button:hover:not(:disabled){border-color:var(--accent)}button:disabled{cursor:not-allowed;opacity:.42}button.active,button.primary{border-color:var(--accent);background:var(--accent);color:#fff}.button-row{display:flex;flex-wrap:wrap;gap:7px}
+    .summary{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin:18px 0}.metric{padding:14px;border:1px solid var(--line);border-radius:10px}.metric strong{display:block;font-size:21px;line-height:1.2}.metric span,.muted{color:var(--muted);font-size:12px}
+    .diagnosis{display:grid;grid-template-columns:170px 1fr;gap:20px;padding:19px;border-left:5px solid var(--accent);border-radius:9px;background:var(--soft)}.diagnosis.none{border-left-color:var(--blue);background:var(--bluesoft)}.clock{font-size:34px;font-weight:850;letter-spacing:-.03em}.supply{font-size:14px;font-weight:800}.badge{display:inline-block;margin-top:6px;padding:3px 8px;border-radius:999px;background:#fff;font-size:11px;font-weight:850;text-transform:uppercase}.headline{font-size:22px;font-weight:850}.why{margin:11px 0;padding:11px 13px;border:1px solid #c9dacf;border-radius:8px;background:#fff}.correction{margin-top:9px;padding:10px 12px;border-radius:8px;background:#174f35;color:#fff}.alternatives{margin-top:12px;padding:12px;border:1px solid #e4d29b;border-radius:8px;background:var(--warnsoft)}
+    .two{display:grid;grid-template-columns:1.1fr .9fr;gap:20px}.chain{display:flex;align-items:stretch;gap:8px;overflow:auto;padding:8px 0 4px}.node{flex:0 0 150px;padding:11px;border:1px solid var(--line);border-radius:9px;background:#fff}.node.cause{border:2px solid var(--accent);background:var(--soft)}.node.symptom{background:#f7f8f5}.node.after{opacity:.45}.node small{display:block;color:var(--muted)}.arrow{align-self:center;color:var(--muted);font-size:22px}.edge-label{align-self:center;min-width:74px;color:var(--muted);font-size:10px;text-align:center}.edge-label b{display:block;font-size:19px;color:#8a968e}
+    table{width:100%;border-collapse:collapse}th,td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{color:var(--muted);font-size:11px;letter-spacing:.05em;text-transform:uppercase}.status{display:inline-block;padding:3px 7px;border-radius:999px;font-size:11px;font-weight:850;text-transform:uppercase}.cause-label{color:var(--accent);background:var(--soft)}.symptom-label{color:#58655d;background:#edf0ec}.ignored-label{color:var(--blue);background:var(--bluesoft)}.unexplained-label{color:var(--warn);background:var(--warnsoft)}
+    .benchmark{padding:12px;border:1px solid var(--line);border-radius:8px;margin-top:8px}.benchmark.missed{border-color:#e8c5be;background:var(--badsoft)}.benchmark strong{display:block}.walk-tabs{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}.steps{display:grid;gap:8px;margin-top:13px}.step{display:grid;grid-template-columns:28px 1fr;gap:8px;align-items:center}.step span{display:grid;place-items:center;width:27px;height:27px;border-radius:50%;background:var(--soft);color:var(--accent);font-weight:800}.step.done{opacity:.5}.rule{padding:11px;border:1px solid var(--line);border-radius:8px;margin-top:8px}.rule strong{display:block}.warning{margin-top:12px;padding:11px 13px;border:1px solid #ead7a3;border-radius:8px;background:#fff9e8;color:#665520}
+    @media(max-width:820px){.controls,.two,.diagnosis{grid-template-columns:1fr}.summary{grid-template-columns:1fr 1fr}.table-wrap{overflow:auto}table{min-width:720px}}
+  </style>
+</head>
+<body><main>
+  <div class="eyebrow">Logic prototype · TvZ first</div>
+  <h1>Which miss is the first one worth coaching?</h1>
+  <p class="lede">This demo tests how the coach chooses one earliest Meaningful Divergence: an actionable, out-of-tolerance deviation that plausibly caused a later reliable problem. It separates causes from symptoms, refuses to reason past the Adaptation Point, and shows alternatives only when the causal evidence is genuinely ambiguous.</p>
+  <p class="lede"><strong>Proposal:</strong> build a deterministic causal graph from strict prerequisites, observed supply blocks, production capability, and economy relationships. Select the earliest candidate with a supported path to a later miss. Mere chronology—“this happened first”—is never enough.</p>
+
+  <section class="panel">
+    <div class="controls">
+      <div><label for="scenario">Coaching scenario</label><select id="scenario"></select></div>
+      <div><label>Difficulty</label><div class="button-row" id="difficulty"></div></div>
+      <div><label>Accepted Adaptation Point</label><select id="cutoff"></select></div>
+    </div>
+    <div class="summary" id="summary"></div><div id="diagnosis"></div>
+  </section>
+
+  <section class="panel">
+    <div class="eyebrow">Causal evidence</div><h2>Why this is a cause—not just the first red row</h2>
+    <div class="chain" id="chain"></div>
+    <p class="warning">Only nodes before the accepted Adaptation Point may select or support a diagnosis. Later nodes are displayed as context but never counted as evidence.</p>
+  </section>
+
+  <section class="panel two">
+    <div><div class="eyebrow">Current state</div><h2>Observed plan deviations</h2><div class="table-wrap"><table><thead><tr><th>Observed</th><th>Deviation</th><th>Judgment</th><th>Role</th></tr></thead><tbody id="deviations"></tbody></table></div></div>
+    <div><div class="eyebrow">Later effects</div><h2>Missed Benchmarks and steps</h2><div id="outcomes"></div></div>
+  </section>
+
+  <section class="panel two">
+    <div><div class="eyebrow">Guided walkthroughs</div><h2>Stress the difficult cases</h2><div class="walk-tabs" id="walk-tabs"></div><p id="walk-copy"></p><div class="steps" id="walk-steps"></div></div>
+    <div><div class="eyebrow">Free play</div><h2>Change the available evidence</h2><p class="muted">These controls modify the causal graph, not the replay facts.</p><div class="button-row" id="mutations"></div><div class="button-row" style="margin-top:10px"><button id="reset">Reset scenario</button><button id="reset-all">Reset everything</button></div>
+      <div class="rule"><strong>Candidate gate</strong>Actionable + outside selected tolerance + before cutoff + supported path to a later reliable miss.</div>
+      <div class="rule"><strong>High confidence</strong>Direct prerequisite, supply-cap, or production evidence with no comparable competing cause.</div>
+      <div class="rule"><strong>Low confidence</strong>Only soft economy evidence, incomplete observations, or another candidate explains the same effects nearly as well.</div>
+    </div>
+  </section>
+
+<script>
+const SCENARIOS=[
+  {id:"factory-chain",name:"Late Factory → late air transition",cutoffs:[null,240,300],defaultCutoff:null,
+    nodes:[
+      {id:"factory",type:"deviation",time:184,supply:21,name:"Factory",gap:24,limits:{easy:18,normal:10,hard:5},actionable:true,detail:"Started 24 seconds after the representative timing window."},
+      {id:"starport",type:"deviation",time:234,supply:28,name:"Starport",gap:21,limits:{easy:20,normal:12,hard:6},actionable:true,detail:"Started as soon as the delayed Factory completed."},
+      {id:"medivac",type:"outcome",time:281,name:"First Medivac late",missed:true,detail:"Expected about 4:10; started at 4:41."},
+      {id:"bench5",type:"benchmark",time:300,name:"5:00 air benchmark missed",missed:true,detail:"No completed Medivac at 5:00."}
+    ],edges:[
+      {from:"factory",to:"starport",kind:"strict",label:"requires Factory",strength:1},{from:"starport",to:"medivac",kind:"strict",label:"requires Starport",strength:1},{from:"medivac",to:"bench5",kind:"production",label:"unit absent",strength:1}
+    ],correction:"At 21 supply, start the Factory after the Barracks; do not wait for the next macro cycle."},
+  {id:"harmless-first",name:"First red row has no downstream effect",cutoffs:[null,390],defaultCutoff:null,
+    nodes:[
+      {id:"refinery",type:"deviation",time:70,supply:14,name:"Refinery",gap:9,limits:{easy:7,normal:5,hard:2},actionable:true,detail:"Slightly late, but gas remained sufficient for every planned action."},
+      {id:"techlab",type:"deviation",time:321,supply:64,name:"Factory Tech Lab",gap:23,limits:{easy:16,normal:10,hard:5},actionable:true,detail:"Delayed while the Factory stayed on Reactor."},
+      {id:"tank",type:"outcome",time:373,name:"First Siege Tank late",missed:true,detail:"Could not start until the Tech Lab completed."},
+      {id:"bench7",type:"benchmark",time:420,name:"7:00 Tank benchmark missed",missed:true,detail:"Expected 2 Tanks; observed 0."}
+    ],edges:[{from:"techlab",to:"tank",kind:"strict",label:"requires Tech Lab",strength:1},{from:"tank",to:"bench7",kind:"production",label:"Tank absent",strength:1}],correction:"After the third Hellion, swap the Factory onto its Tech Lab before 5:20."},
+  {id:"economy-ambiguous",name:"Low worker count with two plausible causes",cutoffs:[null,410],defaultCutoff:null,
+    nodes:[
+      {id:"scvgap",type:"deviation",time:190,supply:27,name:"SCV production gap",gap:24,limits:{easy:15,normal:8,hard:3},actionable:true,detail:"Both Command Centers were idle across two production cycles."},
+      {id:"thirdcc",type:"deviation",time:282,supply:51,name:"Third Command Center",gap:22,limits:{easy:17,normal:10,hard:5},actionable:true,detail:"Third base started late."},
+      {id:"bench6",type:"benchmark",time:360,name:"6:00 worker benchmark missed",missed:true,detail:"Expected 41–43 SCVs; observed 36."},
+      {id:"bench7eco",type:"benchmark",time:420,name:"7:00 economy benchmark missed",missed:true,detail:"Expected 3 bases and 49–52 SCVs; observed 2 bases and 43 SCVs."}
+    ],edges:[{from:"scvgap",to:"bench6",kind:"economy",label:"fewer cycles",strength:.62},{from:"scvgap",to:"bench7eco",kind:"economy",label:"fewer workers",strength:.55},{from:"thirdcc",to:"bench6",kind:"economy",label:"less production",strength:.58},{from:"thirdcc",to:"bench7eco",kind:"economy",label:"fewer bases",strength:.65}],correction:"Keep both existing Command Centers producing SCVs before adding the third base."},
+  {id:"supply-block",name:"Late Depot directly blocks the tech sequence",cutoffs:[null,260],defaultCutoff:null,
+    nodes:[
+      {id:"depot",type:"deviation",time:146,supply:21,name:"Supply Depot",gap:19,limits:{easy:12,normal:7,hard:3},actionable:true,detail:"Supply remained capped at 23/23 for 18 seconds."},
+      {id:"factory2",type:"deviation",time:178,supply:23,name:"Factory",gap:18,limits:{easy:16,normal:9,hard:4},actionable:true,detail:"Minerals were available, but no supply was available."},
+      {id:"starport2",type:"outcome",time:231,name:"Starport late",missed:true,detail:"The prerequisite chain shifted with the Factory."},
+      {id:"medivac2",type:"benchmark",time:300,name:"5:00 Medivac benchmark missed",missed:true,detail:"Medivac production remained one cycle behind."}
+    ],edges:[{from:"depot",to:"factory2",kind:"supply",label:"23/23 cap",strength:1},{from:"factory2",to:"starport2",kind:"strict",label:"requires Factory",strength:1},{from:"starport2",to:"medivac2",kind:"production",label:"air cycle late",strength:.95}],correction:"Start the next Depot before reaching 23/23 so the 21-supply Factory is never blocked."},
+  {id:"adaptation-boundary",name:"Only supporting effects occur after adaptation",cutoffs:[220,310,null],defaultCutoff:220,
+    nodes:[
+      {id:"factory3",type:"deviation",time:184,supply:21,name:"Factory",gap:18,limits:{easy:16,normal:10,hard:5},actionable:true,detail:"Factory is outside Normal tolerance."},
+      {id:"pressure",type:"adaptation",time:220,name:"Accepted Adaptation Point",detail:"Worker-loss episode forces departure."},
+      {id:"starport3",type:"outcome",time:243,name:"Starport late",missed:true,detail:"Occurs after the accepted cutoff."},
+      {id:"bench5b",type:"benchmark",time:300,name:"5:00 benchmark missed",missed:true,detail:"Also occurs after the cutoff."}
+    ],edges:[{from:"factory3",to:"starport3",kind:"strict",label:"requires Factory",strength:1},{from:"starport3",to:"bench5b",kind:"production",label:"air absent",strength:1}],correction:"Review requires reliable downstream evidence before naming a causal mistake."},
+  {id:"prior-before-adaptation",name:"Earlier mistake remains diagnosable before disruption",cutoffs:[250,190,null],defaultCutoff:250,
+    nodes:[
+      {id:"factory4",type:"deviation",time:184,supply:21,name:"Factory",gap:24,limits:{easy:17,normal:10,hard:5},actionable:true,detail:"Factory starts late before any forcing interaction."},
+      {id:"starport4",type:"outcome",time:235,name:"Starport late",missed:true,detail:"Reliable prerequisite symptom before the cutoff."},
+      {id:"pressure2",type:"adaptation",time:250,name:"Accepted Adaptation Point",detail:"Four-worker loss episode begins."},
+      {id:"medivac4",type:"benchmark",time:300,name:"5:00 Medivac benchmark missed",missed:true,detail:"After the cutoff; not diagnostic evidence."}
+    ],edges:[{from:"factory4",to:"starport4",kind:"strict",label:"requires Factory",strength:1},{from:"starport4",to:"medivac4",kind:"production",label:"air absent",strength:1}],correction:"Start the Factory at 21 supply; the later run-by does not explain this earlier delay."}
+];
+
+const DiagnosisModel=(()=>{
+  const LEVELS=["easy","normal","hard"];
+  const byId=(scenario,id)=>scenario.nodes.find(n=>n.id===id);
+  function before(node,cutoff){return cutoff===null||node.time<cutoff;}
+  function fails(node,level){return node.type==="deviation"&&node.actionable&&node.gap>(node.limits[level]??0);}
+  function pathsFrom(scenario,start,cutoff,removedEdges){
+    const paths=[];function visit(id,path,strength){for(const edge of scenario.edges.filter(e=>e.from===id&&!removedEdges.has(`${e.from}:${e.to}`))){const target=byId(scenario,edge.to);if(!target||!before(target,cutoff)||path.some(p=>p.id===target.id))continue;const next=[...path,{...target,via:edge}];paths.push({nodes:next,strength:Math.min(strength,edge.strength),terminal:target});visit(target.id,next,Math.min(strength,edge.strength));}}visit(start.id,[],1);return paths;
+  }
+  function analyze(scenario,level,cutoff,removedEdges){
+    const candidates=scenario.nodes.filter(n=>fails(n,level)&&before(n,cutoff)).map(node=>{const paths=pathsFrom(scenario,node,cutoff,removedEdges);const effects=new Map();for(const path of paths){if(path.terminal.missed)effects.set(path.terminal.id,Math.max(effects.get(path.terminal.id)||0,path.strength));}const score=[...effects.values()].reduce((a,b)=>a+b,0);return {node,paths,effects,score};}).filter(c=>c.score>=.5).sort((a,b)=>a.node.time-b.node.time||b.score-a.score);
+    if(!candidates.length)return {selected:null,candidates:[],roles:roles(scenario,null,level,cutoff,removedEdges)};
+    const selected=candidates[0],descendants=new Set(selected.paths.flatMap(path=>path.nodes.map(node=>node.id))),overlaps=candidates.slice(1).filter(c=>!descendants.has(c.node.id)&&[...c.effects.keys()].some(id=>selected.effects.has(id))&&c.score>=selected.score*.65);
+    const selectedPaths=selected.paths.filter(p=>p.terminal.missed);const hard=selectedPaths.some(p=>p.strength>=.9);const onlySoft=selectedPaths.every(p=>p.strength<.75);let confidence=onlySoft||overlaps.length?"low":hard?"high":"medium";
+    const alternatives=confidence==="low"?[...overlaps,...(!overlaps.length?candidates.slice(1,3):[])]:[];
+    return {selected:{...selected,confidence,alternatives},candidates,roles:roles(scenario,selected,level,cutoff,removedEdges)};
+  }
+  function roles(scenario,selected,level,cutoff,removedEdges){
+    const reached=new Set(selected?selected.paths.flatMap(p=>p.nodes.map(n=>n.id)):[]);return new Map(scenario.nodes.filter(n=>n.type==="deviation").map(n=>{let role;if(!before(n,cutoff))role="after cutoff";else if(!fails(n,level))role="within tolerance";else if(selected?.node.id===n.id)role="cause";else if(reached.has(n.id))role="symptom";else{const p=pathsFrom(scenario,n,cutoff,removedEdges).some(x=>x.terminal.missed);role=p?"separate candidate":"no downstream effect";}return[n.id,role];}));
+  }
+  return {LEVELS,analyze,fails,before,byId};
+})();
+
+const fmtTime=s=>`${Math.floor(s/60)}:${String(Math.round(s%60)).padStart(2,"0")}`,esc=v=>String(v).replace(/[&<>\"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'\"':"&quot;"}[c]));
+let state={scenarioId:"factory-chain",level:"normal",cutoff:null,removedEdges:new Set(),lastChange:"Recommended starting state."};let activeWalk=0,walkStep=0;
+const scenario=()=>SCENARIOS.find(s=>s.id===state.scenarioId);const analysis=()=>DiagnosisModel.analyze(scenario(),state.level,state.cutoff,state.removedEdges);
+function setScenario(id){const s=SCENARIOS.find(x=>x.id===id);state={scenarioId:id,level:state.level,cutoff:s.defaultCutoff,removedEdges:new Set(),lastChange:"Loaded a different coaching scenario."};render()}
+function setLevel(level){state.level=level;state.lastChange=`Tolerance changed to ${level}; the causal rule did not change.`;render()}
+function setCutoff(value){state.cutoff=value==="none"?null:Number(value);state.lastChange=state.cutoff===null?"Adaptation cutoff dismissed.":`Accepted cutoff moved to ${fmtTime(state.cutoff)}.`;render()}
+function removeSoft(){for(const e of scenario().edges.filter(e=>e.kind==="economy"))state.removedEdges.add(`${e.from}:${e.to}`);state.lastChange="Removed soft economy links.";render()}
+function removeFirst(){const e=scenario().edges[0];if(e)state.removedEdges.add(`${e.from}:${e.to}`);state.lastChange="Removed the first causal link.";render()}
+function restoreEdges(){state.removedEdges=new Set();state.lastChange="Restored all available causal evidence.";render()}
+
+function renderControls(){const s=document.querySelector("#scenario");s.innerHTML=SCENARIOS.map(x=>`<option value="${x.id}" ${x.id===state.scenarioId?"selected":""}>${esc(x.name)}</option>`).join("");s.onchange=()=>setScenario(s.value);document.querySelector("#difficulty").innerHTML=DiagnosisModel.LEVELS.map(x=>`<button data-level="${x}" class="${x===state.level?"active":""}">${x[0].toUpperCase()+x.slice(1)}</button>`).join("");document.querySelectorAll("[data-level]").forEach(b=>b.onclick=()=>setLevel(b.dataset.level));const c=document.querySelector("#cutoff");c.innerHTML=scenario().cutoffs.map(x=>`<option value="${x===null?"none":x}" ${x===state.cutoff?"selected":""}>${x===null?"No cutoff":fmtTime(x)}</option>`).join("");c.onchange=()=>setCutoff(c.value)}
+function renderSummary(a){const sel=a.selected,eligible=scenario().nodes.filter(n=>DiagnosisModel.fails(n,state.level)&&DiagnosisModel.before(n,state.cutoff)).length,values=[[sel?sel.node.name:"None","Best candidate"],[sel?sel.confidence:"none","Diagnostic Confidence"],[eligible,"Eligible tolerance failures"],[state.cutoff===null?"Opening horizon":fmtTime(state.cutoff),"Reliable through"]];document.querySelector("#summary").innerHTML=values.map(([v,l])=>`<div class="metric"><strong>${esc(v)}</strong><span>${esc(l)}</span></div>`).join("")}
+function strongestPath(selected){if(!selected)return[];const candidates=selected.paths.filter(p=>p.terminal.missed).sort((a,b)=>b.nodes.length-a.nodes.length||b.strength-a.strength);return candidates[0]?.nodes||[]}
+function renderDiagnosis(a){const el=document.querySelector("#diagnosis");if(!a.selected){el.innerHTML=`<div class="diagnosis none"><div><div class="clock">None</div><span class="badge">No reliable diagnosis</span></div><div><div class="headline">No Meaningful Divergence can be supported</div><p>There is no actionable pre-cutoff tolerance failure with a causal path to a later reliable miss. The coach should say evidence is insufficient rather than promote the first red row.</p><div class="why"><strong>What to show:</strong> ${state.cutoff!==null?`Comparison is no longer reliable after ${fmtTime(state.cutoff)}.`:"No causal explanation is available in the opening window."}</div><p class="muted">${esc(state.lastChange)}</p></div></div>`;return}const s=a.selected,path=strongestPath(s),effects=[...s.effects.keys()].map(id=>DiagnosisModel.byId(scenario(),id).name);el.innerHTML=`<div class="diagnosis"><div><div class="clock">${fmtTime(s.node.time)}</div><div class="supply">${s.node.supply??"—"} supply</div><span class="badge">${s.confidence} confidence</span></div><div><div class="headline">${esc(s.node.name)} is the earliest Meaningful Divergence</div><p>${esc(s.node.detail)}</p><div class="why"><strong>Causal evidence:</strong> ${esc(path.map((n,i)=>`${i?"then ":""}${n.name}`).join(", ")||effects.join(", "))}. ${s.score.toFixed(2)} weighted reliable effects are reachable before the cutoff.</div><div class="correction"><strong>Practice correction:</strong> ${esc(scenario().correction)}</div>${s.alternatives.length?`<div class="alternatives"><strong>Plausible alternatives:</strong> ${s.alternatives.map(x=>`${esc(x.node.name)} at ${fmtTime(x.node.time)}`).join("; ")}. These explain overlapping outcomes with similarly soft evidence.</div>`:""}<p class="muted">${esc(state.lastChange)}</p></div></div>`}
+function renderChain(a){const el=document.querySelector("#chain");if(!a.selected){el.innerHTML=`<div class="node"><strong>No supported chain</strong><small>Add reliable pre-cutoff evidence or move the cutoff to inspect the model.</small></div>`;return}const nodes=[a.selected.node,...strongestPath(a.selected)];el.innerHTML=nodes.map((n,i)=>{const prior=i?nodes[i-1]:null,edge=prior?scenario().edges.find(e=>e.from===prior.id&&e.to===n.id):null,after=state.cutoff!==null&&n.time>=state.cutoff;return `${i?`<div class="edge-label"><b>→</b>${esc(edge?.label||"linked")}</div>`:""}<div class="node ${i===0?"cause":"symptom"} ${after?"after":""}"><strong>${esc(n.name)}</strong><small>${fmtTime(n.time)} · ${i===0?"selected cause":n.type==="benchmark"?"missed Benchmark":"downstream symptom"}</small></div>`}).join("")}
+function roleClass(role){return role==="cause"?"cause-label":role==="symptom"?"symptom-label":role==="after cutoff"||role==="within tolerance"?"ignored-label":"unexplained-label"}
+function renderDeviations(a){document.querySelector("#deviations").innerHTML=scenario().nodes.filter(n=>n.type==="deviation").map(n=>{const fail=DiagnosisModel.fails(n,state.level),role=a.roles.get(n.id);return `<tr><td><strong>${fmtTime(n.time)}</strong><br><span class="muted">${n.supply??"—"} supply</span></td><td><strong>${esc(n.name)}</strong><br><span class="muted">${esc(n.detail)}</span></td><td>${fail?`Out by ${n.gap}s`:`Within ${state.level}`}</td><td><span class="status ${roleClass(role)}">${esc(role)}</span></td></tr>`}).join("")}
+function renderOutcomes(){document.querySelector("#outcomes").innerHTML=scenario().nodes.filter(n=>n.missed).map(n=>{const reliable=DiagnosisModel.before(n,state.cutoff);return `<div class="benchmark ${reliable?"missed":""}"><strong>${fmtTime(n.time)} · ${esc(n.name)}</strong><p>${esc(n.detail)}</p><span class="status ${reliable?"unexplained-label":"ignored-label"}">${reliable?"Reliable miss":"After cutoff"}</span></div>`}).join("")}
+const walkthroughs=[
+  {name:"Cause vs symptom",copy:"A strict prerequisite chain should select the Factory, not the later Starport, Medivac, or missed Benchmark.",steps:[["Load the late Factory chain",()=>setScenario("factory-chain")],["Remove the Factory → Starport link",removeFirst],["Restore causal evidence",restoreEdges],["Switch to Hard tolerance",()=>setLevel("hard")]]},
+  {name:"First red row",copy:"The earliest tolerance failure is ignored when it has no supported downstream effect.",steps:[["Load the harmless early miss",()=>setScenario("harmless-first")],["Use Easy tolerance",()=>setLevel("easy")],["Use Normal tolerance",()=>setLevel("normal")],["Remove the Tech Lab link",removeFirst]]},
+  {name:"Low confidence",copy:"When two soft economy explanations overlap, show one best candidate but expose the plausible alternative.",steps:[["Load ambiguous economy",()=>setScenario("economy-ambiguous")],["Remove soft economy evidence",removeSoft],["Restore the evidence",restoreEdges],["Use Easy tolerance",()=>setLevel("easy")]]},
+  {name:"Stop at adaptation",copy:"Post-cutoff symptoms cannot manufacture a diagnosis. An earlier cause remains valid only when a reliable effect is also observed first.",steps:[["Load post-cutoff-only evidence",()=>setScenario("adaptation-boundary")],["Move the cutoff later",()=>setCutoff("310")],["Load an earlier supported cause",()=>setScenario("prior-before-adaptation")],["Move cutoff before its symptom",()=>setCutoff("190")]]}
+];
+function renderWalk(){document.querySelector("#walk-tabs").innerHTML=walkthroughs.map((w,i)=>`<button data-walk="${i}" class="${i===activeWalk?"active":""}">${esc(w.name)}</button>`).join("");document.querySelectorAll("[data-walk]").forEach(b=>b.onclick=()=>{activeWalk=Number(b.dataset.walk);walkStep=0;setScenario("factory-chain")});const w=walkthroughs[activeWalk];document.querySelector("#walk-copy").textContent=w.copy;document.querySelector("#walk-steps").innerHTML=w.steps.map(([label],i)=>`<div class="step ${i<walkStep?"done":""}"><span>${i+1}</span><button data-step="${i}" ${i===walkStep?"":"disabled"}>${esc(label)}</button></div>`).join("");document.querySelectorAll("[data-step]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.step);w.steps[i][1]();walkStep++;render()})}
+function renderMutations(){const items=[["Remove first causal link",removeFirst],["Remove soft economy links",removeSoft],["Restore all evidence",restoreEdges]];document.querySelector("#mutations").innerHTML=items.map(([l],i)=>`<button data-mutation="${i}">${l}</button>`).join("");document.querySelectorAll("[data-mutation]").forEach(b=>b.onclick=items[Number(b.dataset.mutation)][1])}
+function resetScenario(){setScenario(state.scenarioId)}function resetAll(){activeWalk=0;walkStep=0;state={scenarioId:"factory-chain",level:"normal",cutoff:null,removedEdges:new Set(),lastChange:"Recommended starting state."};render()}
+function render(){const a=analysis();renderControls();renderSummary(a);renderDiagnosis(a);renderChain(a);renderDeviations(a);renderOutcomes();renderWalk();renderMutations()}
+document.querySelector("#reset").onclick=resetScenario;document.querySelector("#reset-all").onclick=resetAll;render();
+</script></main></body></html>
