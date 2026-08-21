@@ -76,8 +76,16 @@ A tool-proposed grouping of Build Executions that is presented as a candidate Bu
 
 ## Diagnostic Confidence
 
-The tool's degree of confidence that its selected Meaningful Divergence best explains later missed Benchmarks. When confidence is low, the diagnosis includes plausible alternatives.
+The strength and uniqueness of the reliable Causal Chain supporting the selected Meaningful Divergence. Direct prerequisite, observed supply-cap, or production evidence without an independent competing cause yields high confidence; soft economy evidence, incomplete observations, or overlapping independent causes lower it.
+
+The coach always presents one best candidate. It presents plausible alternatives only when Diagnostic Confidence is low.
 
 ## Meaningful Divergence
 
-The earliest actionable deviation from a Build Plan that falls outside acceptable variation and plausibly causes later problems. Later consequences are symptoms of that divergence, not separate root mistakes.
+The earliest actionable deviation from a Build Plan that falls outside the selected Tolerance Level, occurs before the Adaptation Point, and has a supported Causal Chain to a later reliable miss. A prior tolerance failure with no downstream effect is not meaningful, and chronology alone never establishes causality.
+
+Deviations reached from the selected cause are symptoms rather than competing diagnoses. If no candidate and supporting effect are both reliable before the Adaptation Point, the coach reports that no Meaningful Divergence can be supported instead of promoting the first observed failure.
+
+## Causal Chain
+
+An evidence path from a candidate Meaningful Divergence to a later missed Build Plan action or Benchmark. It may use strict prerequisites, an observed supply cap, production capability, or an economy relationship; every node used for diagnosis must occur before the Adaptation Point.
