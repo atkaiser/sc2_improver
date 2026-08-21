@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Difficulty tolerance logic prototype</title>
+  <style>
+    :root { --ink:#17211b; --muted:#657269; --line:#d9dfda; --paper:#f5f6f1; --card:#fff; --accent:#2c6e49; --soft:#e7f1ea; --bad:#a13b31; --badsoft:#f9e9e6; --skip:#8a6d1d; }
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--ink); background:var(--paper); font:15px/1.45 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+    main { max-width:1180px; margin:auto; padding:38px 22px 70px; }
+    h1 { max-width:820px; margin:7px 0 10px; font-size:clamp(30px,5vw,48px); line-height:1.04; letter-spacing:-.035em; }
+    h2 { margin:0 0 12px; font-size:21px; }
+    h3 { margin:0; font-size:16px; }
+    p { margin:7px 0; }
+    .eyebrow { color:var(--accent); font-size:12px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; }
+    .lede { max-width:850px; color:var(--muted); font-size:17px; }
+    .panel { margin-top:20px; padding:22px; border:1px solid var(--line); border-radius:14px; background:var(--card); box-shadow:0 5px 20px #1c2d2210; }
+    .controls { display:grid; grid-template-columns:2fr 1fr 1fr; gap:18px; align-items:end; }
+    label { display:block; margin-bottom:6px; color:var(--muted); font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; }
+    select,button { min-height:40px; border:1px solid var(--line); border-radius:9px; background:#fff; color:var(--ink); font:inherit; }
+    select { width:100%; padding:7px 10px; }
+    button { padding:8px 13px; cursor:pointer; font-weight:700; }
+    button:hover:not(:disabled) { border-color:var(--accent); }
+    button.active,button.primary { border-color:var(--accent); background:var(--accent); color:#fff; }
+    button:disabled { cursor:not-allowed; opacity:.42; }
+    .button-row { display:flex; flex-wrap:wrap; gap:7px; }
+    .note { color:var(--muted); }
+    .callout { margin-top:16px; padding:12px 14px; border-left:4px solid var(--accent); background:var(--soft); border-radius:7px; }
+    .summary { display:grid; grid-template-columns:repeat(4,1fr); gap:9px; margin:18px 0; }
+    .metric { padding:14px; border:1px solid var(--line); border-radius:10px; }
+    .metric strong { display:block; font-size:22px; }
+    .metric span { color:var(--muted); font-size:12px; }
+    .verdict-pass { color:var(--accent); } .verdict-fail { color:var(--bad); }
+    .plan { display:flex; gap:7px; overflow:auto; padding-bottom:4px; }
+    .plan-step { flex:0 0 126px; padding:10px; border:1px solid var(--line); border-radius:9px; }
+    .plan-step strong { display:block; font-size:20px; }
+    .plan-step span { display:block; font-size:12px; }
+    .plan-step small { color:var(--muted); }
+    table { width:100%; border-collapse:collapse; }
+    th,td { padding:11px 9px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+    th { color:var(--muted); font-size:11px; letter-spacing:.05em; text-transform:uppercase; }
+    .status { display:inline-block; min-width:72px; padding:3px 7px; border-radius:999px; text-align:center; font-size:11px; font-weight:800; text-transform:uppercase; }
+    .pass { color:var(--accent); background:var(--soft); } .fail { color:var(--bad); background:var(--badsoft); } .not-judged { color:var(--skip); background:#f5efd9; }
+    .evidence { max-width:260px; color:var(--muted); font-size:12px; }
+    .two { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+    .walk-tabs { display:flex; gap:7px; flex-wrap:wrap; margin-bottom:14px; }
+    .steps { display:grid; gap:8px; margin-top:14px; }
+    .step { display:grid; grid-template-columns:28px 1fr; gap:8px; align-items:center; }
+    .step span { display:grid; place-items:center; width:27px; height:27px; border-radius:50%; background:var(--soft); color:var(--accent); font-weight:800; }
+    .step.done { opacity:.5; }
+    .freeplay button { font-weight:600; }
+    .warning { margin-top:14px; padding:11px 13px; border:1px solid #ead7a3; border-radius:8px; background:#fff9e8; color:#665520; }
+    code { padding:1px 4px; border-radius:4px; background:#eef0ec; }
+    @media (max-width:820px) { .controls,.two { grid-template-columns:1fr; } .summary { grid-template-columns:1fr 1fr; } .table-wrap { overflow:auto; } table { min-width:880px; } }
+  </style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">Logic prototype · TvZ first</div>
+  <h1>How forgiving should each difficulty be?</h1>
+  <p class="lede">This demo tests one decision: how Easy, Normal, and Hard judge a Player replay against observed Build Family variation without changing the supply-led Build Plan. It deliberately stops at “in tolerance or not”; finding the causal Meaningful Divergence is a later decision.</p>
+  <p class="lede"><strong>Proposal:</strong> Easy uses the broad observed center (10th–90th percentile), Normal the common center (25th–75th), and Hard the narrow center (40th–60th). Supply stays within ±2, ±1, or exactly the representative cue; clock ranges remain action-specific rather than a global “±N seconds.”</p>
+
+  <section class="panel">
+    <div class="controls">
+      <div><label for="family">Build Family evidence</label><select id="family"></select></div>
+      <div><label>Difficulty</label><div class="button-row" id="difficulty"></div></div>
+      <div><label>Player execution</label><select id="attempt"></select></div>
+    </div>
+    <div class="callout" id="evidence-note"></div>
+    <div class="summary" id="summary"></div>
+    <h2>The displayed Build Plan never changes</h2>
+    <p class="note">Supply is the primary instruction. The approximate clock time is secondary context.</p>
+    <div class="plan" id="plan"></div>
+  </section>
+
+  <section class="panel">
+    <div class="eyebrow">Current state</div>
+    <h2>Action-by-action judgment</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Plan action</th><th>Accepted at this difficulty</th><th>Player did</th><th>Result</th><th>Why this range?</th></tr></thead>
+      <tbody id="results"></tbody>
+    </table></div>
+    <p class="warning">A failed row is only an out-of-tolerance observation. It is not yet “where the Player first went wrong.” The later diagnosis must consider causality and stop at the Adaptation Point.</p>
+  </section>
+
+  <section class="panel two">
+    <div>
+      <div class="eyebrow">Guided walkthroughs</div>
+      <h2>Stress the awkward cases</h2>
+      <div class="walk-tabs" id="walk-tabs"></div>
+      <div id="walk-copy"></div>
+      <div class="steps" id="walk-steps"></div>
+    </div>
+    <div class="freeplay">
+      <div class="eyebrow">Free play</div>
+      <h2>Change the Player replay</h2>
+      <p class="note">Apply these mutations in any order. Reset returns to the selected sample execution.</p>
+      <div class="button-row" id="mutations"></div>
+      <div class="button-row" style="margin-top:10px"><button id="reset">Reset execution</button><button id="reset-all">Reset everything</button></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const FAMILIES = [
+  {
+    id:"established", name:"Reaper Expand · Bio Tank · Third CC by 5:00 · Medivac first", size:11,
+    note:"11 professional executions. Each action has enough supply-aligned family evidence to use its own observed distribution.",
+    actions:[
+      ["Depot",10,28,null, [9,10,10,10,10,10,10,11,11,10,10], [27,28,29,31,26,30,28,32,29,27,28]],
+      ["Barracks",13,55,"Depot", [13,13,13,13,14,13,13,13,14,13,13], [52,54,55,57,60,53,58,56,61,55,54]],
+      ["Refinery",13,61,null, [13,13,14,13,14,13,13,14,14,13,13], [58,61,63,60,66,59,62,64,67,60,61]],
+      ["Reaper",16,104,"Barracks", [16,16,17,16,17,16,16,17,18,16,16], [100,104,108,103,111,101,106,109,115,102,105]],
+      ["Natural CC",17,123,"Barracks", [17,17,18,17,18,17,17,18,18,17,17], [118,121,127,123,130,119,125,128,134,120,122]],
+      ["Factory",21,160,"Barracks", [20,21,21,21,22,21,20,22,23,21,21], [151,154,158,160,164,157,153,166,173,161,159]],
+      ["Starport",26,213,"Factory", [25,26,26,27,27,26,25,28,28,26,26], [204,208,211,215,219,213,206,222,226,214,212]],
+      ["Medivac",37,250,"Starport", [36,37,37,38,38,37,36,39,39,37,37], [240,244,248,252,257,250,243,261,265,251,249]],
+      ["Third CC",46,273,"Natural CC", [45,46,46,47,48,46,45,48,49,46,47], [261,266,270,275,281,273,264,285,290,274,272]],
+      ["Stim",58,318,"Barracks", [57,58,58,59,60,58,57,60,60,58,59], [304,309,314,320,328,318,307,332,338,319,316]]
+    ]
+  },
+  {
+    id:"small", name:"Reaper Expand · Bio Mine · Fast third · Medivac first", size:3,
+    note:"3 professional executions. Family observations are blended with TvZ action-specific evidence from other families; the family still controls the center.",
+    actions:[
+      ["Depot",10,29,null,[10,10,11],[28,29,32]], ["Barracks",13,56,"Depot",[13,13,14],[54,56,60]],
+      ["Refinery",13,63,null,[13,14,14],[60,63,67]], ["Reaper",16,106,"Barracks",[16,17,17],[102,106,111]],
+      ["Natural CC",18,126,"Barracks",[17,18,18],[121,126,131]], ["Factory",21,163,"Barracks",[21,21,22],[158,163,169]],
+      ["Starport",27,217,"Factory",[26,27,28],[210,217,225]], ["Medivac",38,255,"Starport",[37,38,39],[247,255,264]],
+      ["Third CC",43,261,"Natural CC",[42,43,44],[253,261,270]], ["Widow Mine",47,276,"Factory",[46,47,48],[267,276,286]]
+    ]
+  },
+  {
+    id:"provisional", name:"Reaper Expand · Banshee · Third delayed · Banshee first", size:1,
+    note:"1 professional execution. No family spread exists. The plan stays anchored to that replay while tolerance shape is borrowed from same-patch TvZ evidence for each action and clearly marked low confidence.",
+    actions:[
+      ["Depot",10,30,null,[10],[30]], ["Barracks",13,57,"Depot",[13],[57]], ["Refinery",14,64,null,[14],[64]],
+      ["Reaper",17,109,"Barracks",[17],[109]], ["Natural CC",18,130,"Barracks",[18],[130]], ["Factory",21,166,"Barracks",[21],[166]],
+      ["Starport",27,221,"Factory",[27],[221]], ["Starport Tech Lab",30,244,"Starport",[30],[244]], ["Banshee",35,281,"Starport Tech Lab",[35],[281]],
+      ["Third CC",52,309,"Natural CC",[52],[309]]
+    ]
+  }
+];
+
+const PRIORS = {
+  "Depot":{s:[-1,0,0,0,0,1],t:[-3,-1,0,1,3,5]}, "Barracks":{s:[0,0,0,1],t:[-5,-2,0,3,6,9]}, "Refinery":{s:[-1,0,0,1],t:[-6,-2,0,3,7,10]},
+  "Reaper":{s:[-1,0,0,1,1],t:[-8,-3,0,4,8,12]}, "Natural CC":{s:[-1,0,0,1],t:[-9,-4,0,5,10,14]}, "Factory":{s:[-1,0,0,1,1],t:[-10,-5,0,4,9,14]},
+  "Starport":{s:[-1,0,0,1,2],t:[-12,-6,0,6,12,18]}, "Medivac":{s:[-1,0,0,1,2],t:[-14,-7,0,7,15,21]}, "Third CC":{s:[-2,-1,0,1,2],t:[-18,-9,0,10,20,28]},
+  "Stim":{s:[-1,0,0,1,2],t:[-16,-8,0,9,18,25]}, "Widow Mine":{s:[-1,0,0,1,2],t:[-14,-7,0,8,16,22]},
+  "Starport Tech Lab":{s:[-1,0,0,1],t:[-12,-5,0,6,13,19]}, "Banshee":{s:[-1,0,0,1,2],t:[-15,-7,0,8,17,24]}
+};
+
+const ATTEMPTS = {
+  clean:{name:"Representative-like execution", mutate:()=>{}},
+  relaxed:{name:"Two-supply / moderate clock drift", mutate:rows=>{shift(rows,"Factory",2,13);shift(rows,"Starport",2,18);shift(rows,"Third CC",2,24);}},
+  late:{name:"Correct supply, late Factory", mutate:rows=>shift(rows,"Factory",0,24)},
+  illegal:{name:"Factory before Barracks completes", mutate:rows=>{const f=find(rows,"Factory"),b=find(rows,"Barracks");f.time=b.time-4;}},
+  missing:{name:"Missing Starport", mutate:rows=>{find(rows,"Starport").missing=true;}}
+};
+
+const ToleranceModel = (() => {
+  const LEVELS={easy:{label:"Easy",q:[.1,.9],supplyCap:2},normal:{label:"Normal",q:[.25,.75],supplyCap:1},hard:{label:"Hard",q:[.4,.6],supplyCap:0}};
+  const quantile=(values,q)=>{const a=[...values].sort((x,y)=>x-y),p=(a.length-1)*q,l=Math.floor(p),h=Math.ceil(p);return a[l]+(a[h]-a[l])*(p-l);};
+  const evidence=(family,action)=>{
+    const [name,repSupply,repTime,,supplies,times]=action;
+    const own={s:supplies.map(v=>v-repSupply),t:times.map(v=>v-repTime)};
+    const prior=PRIORS[name]||{s:[-1,0,1],t:[-8,0,8]};
+    if(family.size>=5)return {...own,source:"family",confidence:"high",detail:`${family.size} family executions`};
+    if(family.size>=2)return {s:[...own.s,...prior.s],t:[...own.t,...prior.t],source:"blend",confidence:"medium",detail:`${family.size} family executions + same-patch TvZ ${name} evidence`};
+    return {s:prior.s,t:prior.t,source:"backoff",confidence:"low",detail:`same-patch TvZ ${name} evidence, centered on the one real execution`};
+  };
+  const window=(family,action,level)=>{
+    const e=evidence(family,action),cfg=LEVELS[level],[name,s,t]=action;
+    const sLow=Math.max(-cfg.supplyCap,Math.floor(quantile(e.s,cfg.q[0]))),sHigh=Math.min(cfg.supplyCap,Math.ceil(quantile(e.s,cfg.q[1])));
+    const low=Math.floor((t+quantile(e.t,cfg.q[0]))/5)*5,high=Math.ceil((t+quantile(e.t,cfg.q[1]))/5)*5;
+    return {supply:[s+Math.min(0,sLow),s+Math.max(0,sHigh)],time:[Math.min(t,low),Math.max(t,high)],evidence:e};
+  };
+  const judge=(family,rows,level)=>family.actions.map((action,index)=>{
+    const [name,,,requires]=action,row=rows.find(x=>x.name===name),accepted=window(family,action,level);
+    if(!row||row.missing)return {action,index,row,accepted,status:"fail",reason:"Action is missing."};
+    const prerequisite=requires&&rows.find(x=>x.name===requires&&!x.missing);
+    if(requires&&(!prerequisite||prerequisite.time>row.time))return {action,index,row,accepted,status:"fail",reason:`Strict prerequisite not ready: ${requires}.`};
+    const supplyOkay=row.supply>=accepted.supply[0]&&row.supply<=accepted.supply[1];
+    const timeOkay=row.time>=accepted.time[0]&&row.time<=accepted.time[1];
+    const reasons=[];if(!supplyOkay)reasons.push("outside the supply window");if(!timeOkay)reasons.push("outside the clock window");
+    return {action,index,row,accepted,status:supplyOkay&&timeOkay?"pass":"fail",reason:reasons.length?reasons.join(" and ")+".":"Supply, clock, and prerequisites are acceptable."};
+  });
+  return {LEVELS,window,judge};
+})();
+
+function find(rows,name){return rows.find(row=>row.name===name)}
+function shift(rows,name,supply,time){const row=find(rows,name);if(row){row.supply+=supply;row.time+=time;}}
+function fmtTime(seconds){return `${Math.floor(seconds/60)}:${String(Math.round(seconds%60)).padStart(2,"0")}`;}
+function fmtRange(range,formatter=String){return range[0]===range[1]?formatter(range[0]):`${formatter(range[0])}–${formatter(range[1])}`;}
+function escapeHtml(value){return String(value).replace(/[&<>\"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'\"':"&quot;"}[c]));}
+
+let state={family:"established",difficulty:"normal",attempt:"clean",rows:[],lastChange:"Recommended starting state."};
+function currentFamily(){return FAMILIES.find(f=>f.id===state.family);}
+function baseRows(){return currentFamily().actions.map(([name,supply,time])=>({name,supply,time,missing:false}));}
+function loadAttempt(id){state.attempt=id;state.rows=baseRows();ATTEMPTS[id].mutate(state.rows);state.lastChange=`Loaded “${ATTEMPTS[id].name}”.`;render();}
+function setFamily(id){state.family=id;state.rows=[];loadAttempt(state.attempt);state.lastChange="Selected a different family evidence state.";render();}
+function setDifficulty(id){state.difficulty=id;state.lastChange=`Difficulty changed to ${ToleranceModel.LEVELS[id].label}; the Build Plan did not change.`;render();}
+
+const mutations=[
+  ["Factory +1 supply",()=>shift(state.rows,"Factory",1,0)], ["Factory +15 seconds",()=>shift(state.rows,"Factory",0,15)],
+  ["Third CC +2 supply",()=>shift(state.rows,"Third CC",2,0)], ["Third CC +30 seconds",()=>shift(state.rows,"Third CC",0,30)],
+  ["Remove Starport",()=>{const r=find(state.rows,"Starport");if(r)r.missing=true;}],
+  ["Restore Starport",()=>{const r=find(state.rows,"Starport");if(r)r.missing=false;}],
+  ["Break Factory prerequisite",()=>{const f=find(state.rows,"Factory"),b=find(state.rows,"Barracks");if(f&&b)f.time=b.time-4;}]
+];
+
+const walkthroughs=[
+  {name:"Difficulty changes",copy:"Use the same Player execution at each difficulty. Watch the plan remain fixed while its acceptance window narrows.",steps:[
+    ["Load a moderately drifting execution",()=>loadAttempt("relaxed")],["Judge it on Easy",()=>setDifficulty("easy")],["Judge it on Normal",()=>setDifficulty("normal")],["Judge it on Hard",()=>setDifficulty("hard")]
+  ]},
+  {name:"One replay",copy:"A provisional family cannot invent family variation. It borrows action-specific variation from same-patch TvZ evidence and says so.",steps:[
+    ["Select the one-replay family",()=>setFamily("provisional")],["Load a late Factory",()=>loadAttempt("late")],["Try Easy",()=>setDifficulty("easy")],["Try Hard",()=>setDifficulty("hard")]
+  ]},
+  {name:"Prerequisites",copy:"Difficulty never excuses an impossible technology order. This is a structural rule, not a timing preference.",steps:[
+    ["Return to established evidence",()=>setFamily("established")],["Put Factory before Barracks",()=>loadAttempt("illegal")],["Try Easy",()=>setDifficulty("easy")],["Try Hard",()=>setDifficulty("hard")]
+  ]}
+];
+let activeWalk=0,walkStep=0;
+
+function renderControls(){
+  const family=document.querySelector("#family");family.innerHTML=FAMILIES.map(f=>`<option value="${f.id}" ${f.id===state.family?"selected":""}>${escapeHtml(f.name)} (${f.size})</option>`).join("");family.onchange=()=>setFamily(family.value);
+  document.querySelector("#difficulty").innerHTML=Object.entries(ToleranceModel.LEVELS).map(([id,x])=>`<button class="${id===state.difficulty?"active":""}" data-difficulty="${id}">${x.label}</button>`).join("");
+  document.querySelectorAll("[data-difficulty]").forEach(b=>b.onclick=()=>setDifficulty(b.dataset.difficulty));
+  const attempt=document.querySelector("#attempt");attempt.innerHTML=Object.entries(ATTEMPTS).map(([id,x])=>`<option value="${id}" ${id===state.attempt?"selected":""}>${escapeHtml(x.name)}</option>`).join("");attempt.onchange=()=>loadAttempt(attempt.value);
+}
+function renderSummary(results){
+  const failed=results.filter(x=>x.status==="fail"),first=failed[0];
+  document.querySelector("#summary").innerHTML=[
+    [`<span class="${failed.length?"verdict-fail":"verdict-pass"}">${failed.length?"Does not pass":"Passes"}</span>`,"Overall judgment"],
+    [ToleranceModel.LEVELS[state.difficulty].label,"Difficulty"],[`${results.length-failed.length}/${results.length}`,"Actions in tolerance"],[first?first.action[0]:"None","First observed failure (not diagnosis)"]
+  ].map(([v,l])=>`<div class="metric"><strong>${v}</strong><span>${escapeHtml(l)}</span></div>`).join("");
+}
+function renderPlan(family){document.querySelector("#plan").innerHTML=family.actions.map(([name,supply,time])=>`<div class="plan-step"><strong>${supply}</strong><span>${escapeHtml(name)}</span><small>about ${fmtTime(time)}</small></div>`).join("");}
+function renderResults(results){
+  document.querySelector("#results").innerHTML=results.map(item=>{
+    const [name,supply,time,requires]=item.action,w=item.accepted,row=item.row;
+    const did=!row||row.missing?"Missing":`${row.supply} supply · ${fmtTime(row.time)}`;
+    const evidence=`${w.evidence.confidence} confidence · ${w.evidence.detail}`;
+    return `<tr><td><strong>${escapeHtml(name)}</strong><br><span class="note">${supply} supply · about ${fmtTime(time)}${requires?` · requires ${escapeHtml(requires)}`:""}</span></td><td><strong>${fmtRange(w.supply)} supply</strong><br>${fmtRange(w.time,fmtTime)}</td><td>${escapeHtml(did)}</td><td><span class="status ${item.status}">${item.status}</span><div class="evidence">${escapeHtml(item.reason)}</div></td><td class="evidence">${escapeHtml(evidence)}</td></tr>`;
+  }).join("");
+}
+function renderWalkthrough(){
+  document.querySelector("#walk-tabs").innerHTML=walkthroughs.map((w,i)=>`<button class="${i===activeWalk?"active":""}" data-walk="${i}">${escapeHtml(w.name)}</button>`).join("");
+  document.querySelectorAll("[data-walk]").forEach(b=>b.onclick=()=>{activeWalk=Number(b.dataset.walk);walkStep=0;resetAll(false);render();});
+  const walk=walkthroughs[activeWalk];document.querySelector("#walk-copy").innerHTML=`<p>${escapeHtml(walk.copy)}</p>`;
+  document.querySelector("#walk-steps").innerHTML=walk.steps.map(([label],i)=>`<div class="step ${i<walkStep?"done":""}"><span>${i+1}</span><button data-step="${i}" ${i===walkStep?"":"disabled"}>${escapeHtml(label)}</button></div>`).join("");
+  document.querySelectorAll("[data-step]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.step);walk.steps[i][1]();walkStep++;render();});
+}
+function renderMutations(){document.querySelector("#mutations").innerHTML=mutations.map(([label],i)=>`<button data-mutation="${i}">${escapeHtml(label)}</button>`).join("");document.querySelectorAll("[data-mutation]").forEach(b=>b.onclick=()=>{const [label,fn]=mutations[Number(b.dataset.mutation)];fn();state.lastChange=`Applied “${label}”.`;render();});}
+function resetAll(shouldRender=true){state={family:"established",difficulty:"normal",attempt:"clean",rows:[],lastChange:"Recommended starting state."};state.rows=baseRows();ATTEMPTS.clean.mutate(state.rows);if(shouldRender){walkStep=0;render();}}
+function render(){
+  const family=currentFamily(),results=ToleranceModel.judge(family,state.rows,state.difficulty);
+  renderControls();renderSummary(results);renderPlan(family);renderResults(results);renderWalkthrough();renderMutations();
+  document.querySelector("#evidence-note").innerHTML=`<strong>${family.size===1?"Provisional family":family.size<5?"Small family":"Established family"}:</strong> ${escapeHtml(family.note)} <span class="note">Last change: ${escapeHtml(state.lastChange)}</span>`;
+}
+document.querySelector("#reset").onclick=()=>loadAttempt(state.attempt);
+document.querySelector("#reset-all").onclick=()=>{activeWalk=0;resetAll();};
+resetAll();
+</script>
+</body>
+</html>
