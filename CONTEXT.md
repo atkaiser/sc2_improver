@@ -50,7 +50,15 @@ A Benchmark at a meaningful Build Plan event whose expected state answers whethe
 
 ## Adaptation Point
 
-The earliest moment when opponent interaction reasonably forces an execution to depart from its Build Plan. Comparison after this point is not reliable evidence of how well the Player followed the plan.
+The first forcing event in the earliest consequential Adaptation Episode. Comparison before this point remains valid; after it, the tool reports that comparison is no longer reliable instead of blaming appropriate departure from the Build Plan.
+
+The proposed point must be explained from observable effects on the Terran execution, without treating global tracker positions as Player vision. The Player may accept the proposal, move it to another observed event, or dismiss it. A move or dismissal changes the comparison boundary, not the underlying replay evidence.
+
+## Adaptation Episode
+
+A short sequence of observable losses, cancellations, economy shocks, committed defensive responses, and resulting plan effects that together show opponent interaction made the original Build Plan unreasonable to follow. Later evidence may establish that the episode was consequential, while its Adaptation Point remains anchored to the first forcing event.
+
+Several worker losses in a burst or the loss of key production, technology, or a base can establish an episode directly. An uncommon defensive commitment requires a newly missed plan action or measurable economy effect. One routine worker or scouting-unit loss, global unit position, generic combat commands, and terminal replay cleanup do not establish an episode by themselves.
 
 ## Tolerance Level
 
