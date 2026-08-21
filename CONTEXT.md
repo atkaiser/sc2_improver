@@ -28,17 +28,25 @@ Every Terran participant in a supplied Pro Replay is presumed suitable as a refe
 
 ## Representative Execution
 
-The real Build Execution that is most representative of a Build Family. Its action sequence anchors the Build Plan so the plan is not a synthetic combination that no professional actually performed.
+The real Build Execution with the smallest overall distance from the other members of a Build Family. Its action sequence anchors the Build Plan so the plan is not a synthetic combination that no professional actually performed.
 
 ## Build Plan
 
-A flexible, representative sequence of actions derived from a Build Family for the Player to follow. Instructions combine supply triggers, approximate timing ranges, and prerequisites rather than prescribing exact timestamps.
+A flexible sequence of actions anchored to a Representative Execution for the Player to follow. Each action preserves the representative's exact supply cue and real ordering; supply-aligned family evidence provides approximate clock timing, while sequencing cues and prerequisites provide secondary context.
 
 A Build Plan covers the opening through the first committed transition or planned move-out, commonly through establishing two bases and their production and sometimes a third base. It never attempts to describe the whole game or extend beyond four bases.
 
 ## Benchmark
 
-An expected game state near a meaningful point in a Build Plan. Benchmarks may use strategic milestones or clock times and may include economy, army, production, technology, upgrades, and resources.
+An expected game state near a meaningful point in a Build Plan. Benchmarks may include economy, army, production, technology, upgrades, and resources.
+
+## Clock Benchmark
+
+A Benchmark at a fixed game time whose expected state answers whether the Player is on pace.
+
+## Milestone Benchmark
+
+A Benchmark at a meaningful Build Plan event whose expected state answers whether the Player reached that event with the right economy, production, technology, and army.
 
 ## Adaptation Point
 
