@@ -83,8 +83,8 @@
   <section class="intro">
     <div class="eyebrow">Throwaway logic prototype · real TvZ Build Families</div>
     <h1>One real build, enriched by its family</h1>
-    <p class="question"><strong>Question:</strong> Does choosing the family medoid as the Representative Execution, preserving its real action order, and attaching learned supply/time ranges produce a useful Build Plan and Benchmarks without false precision or synthetic sequencing?</p>
-    <p class="muted">Difficulty tolerances are deliberately absent. These ranges describe the professional family; a later decision will determine what counts as acceptable Player execution.</p>
+    <p class="question"><strong>Question:</strong> Does choosing the family medoid as the Representative Execution, preserving its real action order and exact supply cues, and attaching learned timing evidence produce a useful Build Plan and Benchmarks without false precision or synthetic sequencing?</p>
+    <p class="muted">The Build Plan’s supply is exact. Family supply variation aligns comparable timing evidence; it does not widen the instruction. A later decision will determine whether a Player execution within one or two supply is acceptable.</p>
   </section>
 
   <div class="layout">
@@ -159,9 +159,9 @@ const PlanModel = (() => {
       full: ["Every observed action", "Shows why copying the raw replay is too noisy."]
     },
     range: {
-      common: ["Common family range", "20th–80th percentile, rounded to whole supply and five seconds."],
-      observed: ["Full observed span", "Shows outliers and may overstate useful flexibility."],
-      exact: ["Exact anchor only", "Shows false precision from one professional execution."]
+      common: ["Exact supply + learned time", "Keeps the representative supply cue; learns time only from executions within two supply."],
+      observed: ["Raw family spans (diagnostic)", "Demonstrates why broad supply spans cannot be used as instructions."],
+      exact: ["Exact anchor only", "Uses one replay’s exact supply and time, creating false clock precision."]
     },
     horizon: {
       inferred: ["Transition established", "Stops after the family-defining transition is established."],
@@ -308,6 +308,17 @@ const PlanModel = (() => {
     return state.family.records.filter(record => matchingActions(record, action).length).length;
   }
 
+  function alignedRecords(state, action) {
+    return state.family.records.filter(record => {
+      const match = nth(record, action.name, action.ordinal);
+      return match && action.supply !== null && match.supply !== null && Math.abs(match.supply - action.supply) <= 2;
+    });
+  }
+
+  function alignedValues(state, action, field) {
+    return alignedRecords(state, action).flatMap(record => matchingActions(record, action).map(item => item[field])).filter(value => value !== null && value !== undefined);
+  }
+
   function formatRange(values, mode, kind) {
     if (!values.length) return "unknown";
     let low;
@@ -344,17 +355,20 @@ const PlanModel = (() => {
       }
     }
     return source.map((action, index) => {
-      const supplyValues = state.range === "exact" ? [action.supply] : valuesFor(state, action, "supply");
-      const timeValues = state.range === "exact" ? [action.loop] : valuesFor(state, action, "loop");
+      const supplyValues = state.range === "observed" ? valuesFor(state, action, "supply") : [action.supply];
+      const timeValues = state.range === "exact" ? [action.loop] : state.range === "common" ? alignedValues(state, action, "loop") : valuesFor(state, action, "loop");
+      const support = state.range === "exact" ? 1 : state.range === "common" ? alignedRecords(state, action).length : supportFor(state, action);
       return {
         ...action,
         supplyRange: formatRange(supplyValues, state.range, "supply"),
         timeRange: formatRange(timeValues, state.range, "time"),
-        support: `${supportFor(state, action)}/${state.family.records.length}`,
+        support: state.range === "exact" ? "anchor replay" : `${support}/${state.family.records.length}`,
+        supportLabel: state.range === "common" ? "Supply-aligned evidence" : state.range === "observed" ? "Raw family evidence" : "Evidence",
         prior: priorCue(source, index),
-        requires: STRICT_REQUIREMENTS[action.name] || null
+        requires: STRICT_REQUIREMENTS[action.name] || null,
+        rangeMedian: quantile(timeValues, .5)
       };
-    }).filter(item => state.range === "exact" || quantile(valuesFor(state, item, "loop"), .5) <= horizon);
+    }).filter(item => state.range === "exact" || item.rangeMedian <= horizon);
   }
 
   function numberRange(values) {
@@ -450,10 +464,10 @@ const walkthroughs = [
     ["Switch to the replay with most actions", {type:"anchor", value:"fullest"}],
     ["Return to the family medoid", {type:"anchor", value:"medoid"}]
   ]},
-  {name: "Avoid false precision", description: "The action spine stays real; only the attached family evidence changes.", steps: [
-    ["Show the exact anchor", {type:"range", value:"exact"}],
-    ["Show the full observed span", {type:"range", value:"observed"}],
-    ["Use the rounded common range", {type:"range", value:"common"}]
+  {name: "Keep supply actionable", description: "Compare two bad extremes with the proposal: exact supply from the anchor, learned time only from executions at nearly the same supply.", steps: [
+    ["Show exact supply and exact clock time", {type:"range", value:"exact"}],
+    ["Show unusable raw family spans", {type:"range", value:"observed"}],
+    ["Use exact supply with learned time", {type:"range", value:"common"}]
   ]},
   {name: "Find useful density", description: "Raw replay events are noisy, but too few milestones leave a plan hard to execute.", steps: [
     ["Show every observed action", {type:"detail", value:"full"}],
@@ -523,7 +537,7 @@ function plainText(plan) {
 
 function renderPlan() {
   const plan = PlanModel.plan(state);
-  document.querySelector("#plan").innerHTML = plan.map(item => `<div class="plan-step"><div class="supply"><small>Supply</small>${escapeHtml(item.supplyRange)}</div><div><div class="action-name">${escapeHtml(actionDisplay(item))}</div><div class="action-note">${item.prior ? `After ${escapeHtml(item.prior)} starts. ` : ""}${item.requires ? `Requires ${escapeHtml(item.requires)}.` : ""}</div><span class="support">Observed in ${escapeHtml(item.support)} family replays</span></div><div class="time"><small>Approx. time</small>${escapeHtml(item.timeRange.replace("about ",""))}</div></div>`).join("");
+  document.querySelector("#plan").innerHTML = plan.map(item => `<div class="plan-step"><div class="supply"><small>Supply</small>${escapeHtml(item.supplyRange)}</div><div><div class="action-name">${escapeHtml(actionDisplay(item))}</div><div class="action-note">${item.prior ? `After ${escapeHtml(item.prior)} starts. ` : ""}${item.requires ? `Requires ${escapeHtml(item.requires)}.` : ""}</div><span class="support">${escapeHtml(item.supportLabel)}: ${escapeHtml(item.support)}</span></div><div class="time"><small>Approx. time</small>${escapeHtml(item.timeRange.replace("about ",""))}</div></div>`).join("");
   document.querySelector("#plain-plan").value = plainText(plan);
 }
 
