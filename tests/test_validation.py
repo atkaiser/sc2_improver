@@ -1,0 +1,62 @@
+from sc2_improver.validation import _spread_sample, compact_fixture, summarize
+
+
+def test_spread_sample_covers_the_ordered_corpus() -> None:
+    paths = list(range(10))
+    assert _spread_sample(paths, 3) == [0, 4, 9]
+
+
+def test_summary_reports_structured_failures() -> None:
+    records = [
+        {
+            "status": "success",
+            "elapsed_seconds": 1.0,
+            "metadata": {"map": "Rainfall LE", "release": "5.0.16.97563"},
+            "warnings": [{"code": "unknown_action_name"}],
+        },
+        {
+            "status": "failed",
+            "elapsed_seconds": 2.0,
+            "failure": {"stage": "spawningtool"},
+        },
+    ]
+
+    result = summarize(records, corpus_count=96)
+
+    assert result["candidate_replays"] == 96
+    assert result["success_rate"] == 0.5
+    assert result["failure_stages"] == {"spawningtool": 1}
+    assert result["warning_codes"] == {"unknown_action_name": 1}
+
+
+def test_compact_fixture_removes_commands_and_downsamples_positions() -> None:
+    execution = {
+        "player_id": 1,
+        "actions": [],
+        "commands": [{"ability_name": "Move"}],
+        "lifecycle": [],
+        "stats": [{"loop": 1}],
+        "upgrades": [],
+        "position_samples": [{"loop": loop, "units": []} for loop in range(7)],
+        "benchmarks": [],
+    }
+    record = {
+        "extraction_schema_version": 1,
+        "source_name": "example.SC2Replay",
+        "content_sha256": "abc",
+        "status": "success",
+        "parser_versions": {},
+        "metadata": {},
+        "players": [],
+        "terran_execution": execution,
+        "opponent_execution": execution,
+        "warnings": [],
+        "elapsed_seconds": 1,
+    }
+
+    compact = compact_fixture([record])[0]
+
+    assert "commands" not in compact["terran_execution"]
+    assert "lifecycle" not in compact["terran_execution"]
+    assert "stats" not in compact["terran_execution"]
+    assert [sample["loop"] for sample in compact["terran_execution"]["position_samples"]] == [0, 3, 6]
