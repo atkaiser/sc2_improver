@@ -54,7 +54,13 @@ The earliest moment when opponent interaction reasonably forces an execution to 
 
 ## Tolerance Level
 
-A Player-selected difficulty setting that controls whether a Player's Build Execution falls within acceptable learned variation. Difficulty does not change the Build Plan shown to the Player. The tool estimates tolerances even for a provisional one-execution family and clearly communicates the resulting uncertainty. The MVP does not use manually configured per-step tolerances.
+A Player-selected difficulty setting that controls whether each action in a Player's Build Execution falls within acceptable learned variation. Difficulty never changes the Build Plan shown to the Player.
+
+The MVP judges supply, action-specific clock time, and strict prerequisites independently. Easy uses the learned 10th–90th percentile with supply capped within two of the Representative Execution's exact cue. Normal uses the 25th–75th percentile with supply capped within one. Hard uses the 40th–60th percentile and requires the exact representative supply cue. Clock ranges remain specific to each action rather than using a fixed number of seconds across the plan. A missing action or violated technology prerequisite fails at every level.
+
+An established family learns directly from its supply-aligned members. A small family blends its observations with same-patch, same-Matchup evidence for that action. A provisional one-execution family centers that borrowed evidence on its one real execution and reports low confidence rather than inventing family variation. The MVP does not use manually configured per-step tolerances.
+
+Tolerance evaluation reports whether actions pass and may identify the first observed failure. That observation is not itself a Meaningful Divergence; diagnosis must separately establish actionability, plausible downstream effect, and the Adaptation Point boundary.
 
 ## Cluster
 
