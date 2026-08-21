@@ -16,6 +16,10 @@ A StarCraft II replay containing a professional player's execution that may be u
 
 A Player-supplied set of Pro Replays from which the tool discovers and summarizes Build Families.
 
+## Replay Library
+
+The Player's durable, managed set of imported replays. A replay remains available to the coach independently of the location from which it was imported.
+
 ## Build Family
 
 A group of strategically equivalent professional executions for one Matchup. A family includes the intended strategic transition, not merely a shared opening. Members may differ in harmless reactions and ordering details while sharing that commitment. Executions from different Matchups never belong to the same family.
@@ -51,6 +55,10 @@ A Player-selected difficulty setting that controls whether a Player's Build Exec
 ## Cluster
 
 A tool-proposed grouping of Build Executions that is presented as a candidate Build Family. Clustering and initial naming are automatic; the Player may optionally rename, merge, or split the result.
+
+## Player Correction
+
+The Player's explicit intent to rename, merge, or split generated Build Families. A correction persists across reanalysis when it remains compatible and is flagged for review when it no longer maps cleanly.
 
 ## Diagnostic Confidence
 
