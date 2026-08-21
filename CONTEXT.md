@@ -22,7 +22,7 @@ A group of strategically equivalent professional executions for one Matchup. A f
 
 ## Build Execution
 
-The observable actions and game state from one player in one replay, interpreted as an instance of a Build Family.
+The observable actions and game state from one player in one replay, interpreted as an instance of a Build Family. Its identity is the replay and participant together; a TvT replay therefore contains two distinct Build Executions.
 
 Every Terran participant in a supplied Pro Replay is presumed suitable as a reference Build Execution.
 

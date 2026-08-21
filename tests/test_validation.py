@@ -31,7 +31,9 @@ def test_summary_reports_structured_failures() -> None:
 
 def test_compact_fixture_removes_commands_and_downsamples_positions() -> None:
     execution = {
+        "execution_id": "abc:1",
         "player_id": 1,
+        "player": {"id": 1, "name": "Pro", "actual_race": "Terran"},
         "actions": [],
         "commands": [{"ability_name": "Move"}],
         "lifecycle": [],
@@ -41,22 +43,21 @@ def test_compact_fixture_removes_commands_and_downsamples_positions() -> None:
         "benchmarks": [],
     }
     record = {
-        "extraction_schema_version": 1,
+        "extraction_schema_version": 2,
         "source_name": "example.SC2Replay",
         "content_sha256": "abc",
         "status": "success",
         "parser_versions": {},
         "metadata": {},
         "players": [],
-        "terran_execution": execution,
-        "opponent_execution": execution,
+        "executions": [execution],
         "warnings": [],
         "elapsed_seconds": 1,
     }
 
     compact = compact_fixture([record])[0]
 
-    assert "commands" not in compact["terran_execution"]
-    assert "lifecycle" not in compact["terran_execution"]
-    assert "stats" not in compact["terran_execution"]
-    assert [sample["loop"] for sample in compact["terran_execution"]["position_samples"]] == [0, 3, 6]
+    assert "commands" not in compact["executions"][0]
+    assert "lifecycle" not in compact["executions"][0]
+    assert "stats" not in compact["executions"][0]
+    assert [sample["loop"] for sample in compact["executions"][0]["position_samples"]] == [0, 3, 6]

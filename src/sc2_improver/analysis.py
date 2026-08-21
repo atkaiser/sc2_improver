@@ -58,6 +58,14 @@ def _action_name(name: str | None) -> str | None:
     return ACTION_ALIASES.get(name, name)
 
 
+def _execution(record: dict[str, Any]) -> dict[str, Any]:
+    """Read the canonical participant execution, accepting schema-1 fixtures."""
+    execution = record.get("execution") or record.get("terran_execution")
+    if execution is None:
+        raise ValueError("record does not contain a Build Execution")
+    return execution
+
+
 def _opening(actions: list[dict[str, Any]]) -> str:
     barracks = _occurrences(actions, "Barracks")
     command_centers = _occurrences(actions, "CommandCenter")
@@ -112,7 +120,7 @@ def _first_air(actions: list[dict[str, Any]]) -> str:
 
 
 def _signature(record: dict[str, Any]) -> tuple[str, str, str, str]:
-    actions = record["terran_execution"]["actions"]
+    actions = _execution(record)["actions"]
     return _opening(actions), _transition(actions), _third_base_band(actions), _first_air(actions)
 
 
@@ -162,7 +170,7 @@ def discover_build_families(records: Iterable[dict[str, Any]]) -> list[dict[str,
 def _indexed_actions(record: dict[str, Any]) -> list[dict[str, Any]]:
     counts: defaultdict[str, int] = defaultdict(int)
     result = []
-    for action in record["terran_execution"]["actions"]:
+    for action in _execution(record)["actions"]:
         name = _action_name(action.get("name"))
         if not name:
             continue
@@ -173,7 +181,7 @@ def _indexed_actions(record: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _nth(record: dict[str, Any], name: str, ordinal: int) -> dict[str, Any] | None:
     items = [
-        action for action in record["terran_execution"]["actions"]
+        action for action in _execution(record)["actions"]
         if _action_name(action.get("name")) == name
     ]
     return items[ordinal - 1] if len(items) >= ordinal else None
@@ -317,7 +325,7 @@ def _clock_benchmarks(family: dict[str, Any], horizon: int) -> list[dict[str, An
         loop = round(minute * 60 * LOOPS_PER_SECOND)
         if loop > horizon:
             continue
-        states = [_state_at(member["terran_execution"], loop) for member in family["members"]]
+        states = [_state_at(_execution(member), loop) for member in family["members"]]
         result.append({"label": f"{minute}:00", "loop": loop, **_aggregate_states(states)})
     return result
 
@@ -346,7 +354,7 @@ def _milestone_benchmarks(family: dict[str, Any]) -> list[dict[str, Any]]:
         evidence = [(member, action) for member, action in evidence if action]
         if not evidence:
             continue
-        states = [_state_at(member["terran_execution"], action["loop"]) for member, action in evidence]
+        states = [_state_at(_execution(member), action["loop"]) for member, action in evidence]
         loops = [action["loop"] for _, action in evidence]
         supplies = [action["supply"] for _, action in evidence if action.get("supply") is not None]
         result.append(
@@ -454,7 +462,7 @@ def analyze_reference_collection(records: Iterable[dict[str, Any]]) -> list[dict
 
 
 def _adaptation_point(record: dict[str, Any]) -> dict[str, Any] | None:
-    execution = record["terran_execution"]
+    execution = _execution(record)
     duration_loop = round(record.get("metadata", {}).get("duration_seconds", 0) * LOOPS_PER_SECOND)
     deaths = [
         event for event in execution.get("lifecycle", [])
@@ -575,7 +583,7 @@ def coach_player_replay(
         if cutoff is not None and benchmark["loop"] >= cutoff:
             status, misses = "not_reliable", []
         else:
-            observed_state = _state_at(player_record["terran_execution"], benchmark["loop"])
+            observed_state = _state_at(_execution(player_record), benchmark["loop"])
             misses = []
             if observed_state["workers"] < benchmark["workers"][0]:
                 misses.append(
@@ -594,7 +602,7 @@ def coach_player_replay(
             {
                 "label": benchmark["label"], "loop": benchmark["loop"], "status": status,
                 "misses": misses, "expected": benchmark,
-                "observed": None if status == "not_reliable" else _state_at(player_record["terran_execution"], benchmark["loop"]),
+                "observed": None if status == "not_reliable" else _state_at(_execution(player_record), benchmark["loop"]),
             }
         )
 

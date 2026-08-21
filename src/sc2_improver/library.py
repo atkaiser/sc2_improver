@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from .replay_adapter import extract_replay
+from .replay_adapter import EXTRACTION_SCHEMA_VERSION, extract_replay
 
 
 @dataclass(frozen=True)
@@ -26,6 +26,12 @@ class ImportResult:
 
 
 @dataclass(frozen=True)
+class RefreshResult:
+    refreshed: int = 0
+    failed: int = 0
+
+
+@dataclass(frozen=True)
 class StoredReplay:
     content_sha256: str
     source_name: str
@@ -34,6 +40,20 @@ class StoredReplay:
     managed_path: Path
     record: dict
     failure: dict
+    selected_execution_id: str | None
+
+
+@dataclass(frozen=True)
+class StoredExecution:
+    execution_id: str
+    replay_sha256: str
+    source_name: str
+    kind: str
+    player_id: int
+    player_name: str
+    matchup: str
+    patch: str
+    record: dict
 
 
 class ReplayLibrary:
@@ -72,6 +92,7 @@ class ReplayLibrary:
                     patch TEXT,
                     record_json TEXT NOT NULL,
                     failure_json TEXT NOT NULL DEFAULT '{}',
+                    selected_execution_id TEXT,
                     imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
                 CREATE TABLE IF NOT EXISTS build_families (
@@ -87,6 +108,7 @@ class ReplayLibrary:
                 CREATE TABLE IF NOT EXISTS practice_analyses (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     replay_sha256 TEXT NOT NULL,
+                    execution_id TEXT,
                     family_key TEXT NOT NULL,
                     difficulty TEXT NOT NULL,
                     result_json TEXT NOT NULL,
@@ -112,6 +134,18 @@ class ReplayLibrary:
                 );
                 """
             )
+            columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(replay_records)")
+            }
+            if "selected_execution_id" not in columns:
+                connection.execute(
+                    "ALTER TABLE replay_records ADD COLUMN selected_execution_id TEXT"
+                )
+            analysis_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(practice_analyses)")
+            }
+            if "execution_id" not in analysis_columns:
+                connection.execute("ALTER TABLE practice_analyses ADD COLUMN execution_id TEXT")
 
     @staticmethod
     def _sha256(path: Path) -> str:
@@ -147,18 +181,30 @@ class ReplayLibrary:
             record = self.parser(managed)
             record["content_sha256"] = content_hash
             record["source_name"] = candidate.name
+            for execution in record.get("executions", []):
+                execution["execution_id"] = f"{content_hash}:{execution['player_id']}"
             status = record.get("status", "failed")
             metadata = record.get("metadata") or {}
             failure = record.get("failure") or {}
+            terran_executions = [
+                execution for execution in record.get("executions", [])
+                if (execution.get("player") or {}).get("actual_race") == "Terran"
+            ]
+            selected_execution_id = (
+                terran_executions[0]["execution_id"]
+                if kind == "player" and len(terran_executions) == 1 else None
+            )
             with self._connect() as connection:
                 connection.execute(
                     """INSERT INTO replay_records
                     (content_sha256, source_name, kind, status, managed_path, matchup, patch,
-                     record_json, failure_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                     record_json, failure_json, selected_execution_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         content_hash, candidate.name, kind, status,
                         str(managed.relative_to(self.root)), metadata.get("matchup"),
                         metadata.get("release"), json.dumps(record), json.dumps(failure),
+                        selected_execution_id,
                     ),
                 )
             imported += 1
@@ -183,12 +229,128 @@ class ReplayLibrary:
                 kind=row["kind"], status=row["status"],
                 managed_path=self.root / row["managed_path"],
                 record=json.loads(row["record_json"]), failure=json.loads(row["failure_json"]),
+                selected_execution_id=row["selected_execution_id"],
             )
             for row in rows
         ]
 
     def get_replay(self, content_sha256: str) -> StoredReplay | None:
         return next((item for item in self.list_replays() if item.content_sha256 == content_sha256), None)
+
+    def list_executions(
+        self, *, kind: str | None = None, race: str | None = "Terran"
+    ) -> list[StoredExecution]:
+        """Return participant Build Executions without exposing storage layout."""
+        result = []
+        for replay in self.list_replays(kind=kind):
+            if replay.status != "success":
+                continue
+            metadata = replay.record.get("metadata") or {}
+            for execution in replay.record.get("executions", []):
+                player = execution.get("player") or {}
+                if race is not None and player.get("actual_race") != race:
+                    continue
+                execution_id = execution.get("execution_id") or (
+                    f"{replay.content_sha256}:{execution['player_id']}"
+                )
+                analysis_record = {
+                    "status": "success",
+                    "source_name": replay.source_name,
+                    "content_sha256": replay.content_sha256,
+                    "execution_id": execution_id,
+                    "metadata": metadata,
+                    "players": replay.record.get("players", []),
+                    "player": player,
+                    "execution": execution,
+                    "warnings": replay.record.get("warnings", []),
+                }
+                result.append(
+                    StoredExecution(
+                        execution_id=execution_id,
+                        replay_sha256=replay.content_sha256,
+                        source_name=replay.source_name,
+                        kind=replay.kind,
+                        player_id=execution["player_id"],
+                        player_name=player.get("name", "Unknown"),
+                        matchup=metadata.get("matchup", ""),
+                        patch=metadata.get("release", ""),
+                        record=analysis_record,
+                    )
+                )
+        return sorted(result, key=lambda item: (item.source_name.casefold(), item.player_id))
+
+    def select_player_execution(self, replay_sha256: str, execution_id: str) -> None:
+        replay = self.get_replay(replay_sha256)
+        if not replay or replay.kind != "player":
+            raise ValueError("Player replay was not found")
+        candidates = [
+            item for item in self.list_executions(kind="player")
+            if item.replay_sha256 == replay_sha256
+        ]
+        if not any(item.execution_id == execution_id for item in candidates):
+            raise ValueError("execution must be a Terran participant in this Player replay")
+        with self._connect() as connection:
+            connection.execute(
+                "UPDATE replay_records SET selected_execution_id = ? WHERE content_sha256 = ?",
+                (execution_id, replay_sha256),
+            )
+
+    def get_player_execution(self, replay_sha256: str) -> StoredExecution | None:
+        replay = self.get_replay(replay_sha256)
+        if not replay or not replay.selected_execution_id:
+            return None
+        return next(
+            (
+                item for item in self.list_executions(kind="player")
+                if item.execution_id == replay.selected_execution_id
+            ),
+            None,
+        )
+
+    def get_execution(self, execution_id: str) -> StoredExecution | None:
+        return next(
+            (item for item in self.list_executions(race=None) if item.execution_id == execution_id),
+            None,
+        )
+
+    def reextract_outdated(self) -> RefreshResult:
+        """Reparse old managed records in place without duplicating replay bytes."""
+        refreshed = failed = 0
+        for replay in self.list_replays():
+            version = replay.record.get("extraction_schema_version", 0)
+            if version >= EXTRACTION_SCHEMA_VERSION:
+                continue
+            record = self.parser(replay.managed_path)
+            record["content_sha256"] = replay.content_sha256
+            record["source_name"] = replay.source_name
+            for execution in record.get("executions", []):
+                execution["execution_id"] = (
+                    f"{replay.content_sha256}:{execution['player_id']}"
+                )
+            status = record.get("status", "failed")
+            metadata = record.get("metadata") or {}
+            failure = record.get("failure") or {}
+            terran_ids = [
+                execution["execution_id"] for execution in record.get("executions", [])
+                if (execution.get("player") or {}).get("actual_race") == "Terran"
+            ]
+            selected = replay.selected_execution_id if replay.selected_execution_id in terran_ids else None
+            if replay.kind == "player" and selected is None and len(terran_ids) == 1:
+                selected = terran_ids[0]
+            with self._connect() as connection:
+                connection.execute(
+                    """UPDATE replay_records SET status = ?, matchup = ?, patch = ?,
+                    record_json = ?, failure_json = ?, selected_execution_id = ?
+                    WHERE content_sha256 = ?""",
+                    (
+                        status, metadata.get("matchup"), metadata.get("release"),
+                        json.dumps(record), json.dumps(failure), selected,
+                        replay.content_sha256,
+                    ),
+                )
+            refreshed += 1
+            failed += status != "success"
+        return RefreshResult(refreshed=refreshed, failed=failed)
 
     def replace_families(self, families: list[dict], *, analysis_version: int) -> None:
         """Atomically publish one successful generation of derived results."""
@@ -218,12 +380,16 @@ class ReplayLibrary:
     def get_family(self, key: str) -> dict | None:
         return next((family for family in self.list_families() if family["key"] == key), None)
 
-    def save_analysis(self, replay_sha256: str, family_key: str, difficulty: str, result: dict) -> int:
+    def save_analysis(
+        self, replay_sha256: str, execution_id: str, family_key: str,
+        difficulty: str, result: dict,
+    ) -> int:
         with self._connect() as connection:
             cursor = connection.execute(
                 """INSERT INTO practice_analyses
-                (replay_sha256, family_key, difficulty, result_json) VALUES (?, ?, ?, ?)""",
-                (replay_sha256, family_key, difficulty, json.dumps(result)),
+                (replay_sha256, execution_id, family_key, difficulty, result_json)
+                VALUES (?, ?, ?, ?, ?)""",
+                (replay_sha256, execution_id, family_key, difficulty, json.dumps(result)),
             )
             return int(cursor.lastrowid)
 

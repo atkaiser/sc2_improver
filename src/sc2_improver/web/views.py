@@ -71,7 +71,10 @@ def correct_family(request: HttpRequest, key: str) -> HttpResponse:
     elif kind == "merge":
         payload = {"other_key": request.POST.get("other_key")}
     elif kind == "split":
-        payload = {"member_sha256": request.POST.getlist("member_sha256"), "name": request.POST.get("name")}
+        payload = {
+            "member_execution_id": request.POST.getlist("member_execution_id"),
+            "name": request.POST.get("name"),
+        }
     else:
         raise Http404
     store.save_correction(kind, key, payload)
@@ -81,22 +84,54 @@ def correct_family(request: HttpRequest, key: str) -> HttpResponse:
 
 def practice(request: HttpRequest) -> HttpResponse:
     store = _library()
+    context = {
+        "families": store.list_families(),
+        "players": store.list_replays(kind="player"),
+    }
     if request.method == "POST":
         family = store.get_family(request.POST["family_key"])
         if not family:
             raise Http404
-        result = store.import_path(request.POST["path"], kind="player")
-        replay = store.get_replay(result.content_sha256[0]) if result.content_sha256 else None
+        difficulty = request.POST.get("difficulty", "normal")
+        replay_sha256 = request.POST.get("replay_sha256")
+        execution_id = request.POST.get("execution_id")
+        if replay_sha256 and execution_id:
+            try:
+                store.select_player_execution(replay_sha256, execution_id)
+            except ValueError as error:
+                raise Http404 from error
+            replay = store.get_replay(replay_sha256)
+        else:
+            result = store.import_path(request.POST.get("path", ""), kind="player")
+            replay = store.get_replay(result.content_sha256[0]) if result.content_sha256 else None
         if replay and replay.status == "success":
-            difficulty = request.POST.get("difficulty", "normal")
-            coaching = coach_player_replay(family, replay.record, difficulty=difficulty)
-            analysis_id = store.save_analysis(replay.content_sha256, family["key"], difficulty, coaching)
+            selected = store.get_player_execution(replay.content_sha256)
+            if selected is None:
+                context.update(
+                    {
+                        "selection_replay": replay,
+                        "selection_executions": [
+                            item for item in store.list_executions(kind="player")
+                            if item.replay_sha256 == replay.content_sha256
+                        ],
+                        "selected_family": family,
+                        "selected_difficulty": difficulty,
+                    }
+                )
+                return render(request, "practice.html", context)
+            if (selected.matchup, selected.patch) != (family["matchup"], family["patch"]):
+                context["message"] = (
+                    f"The replay ({selected.matchup}, {selected.patch}) does not match "
+                    f"the selected Build Family ({family['matchup']}, {family['patch']})."
+                )
+                return render(request, "practice.html", context, status=400)
+            coaching = coach_player_replay(family, selected.record, difficulty=difficulty)
+            analysis_id = store.save_analysis(
+                replay.content_sha256, selected.execution_id,
+                family["key"], difficulty, coaching,
+            )
             return redirect("review", analysis_id=analysis_id)
-    return render(
-        request,
-        "practice.html",
-        {"families": store.list_families(), "players": store.list_replays(kind="player")},
-    )
+    return render(request, "practice.html", context)
 
 
 def review(request: HttpRequest, analysis_id: int) -> HttpResponse:
@@ -106,8 +141,12 @@ def review(request: HttpRequest, analysis_id: int) -> HttpResponse:
         raise Http404
     family = store.get_family(analysis["family_key"])
     if request.method == "POST" and family:
-        replay = store.get_replay(analysis["replay_sha256"])
-        if not replay:
+        execution = (
+            store.get_execution(analysis["execution_id"])
+            if analysis.get("execution_id")
+            else store.get_player_execution(analysis["replay_sha256"])
+        )
+        if not execution:
             raise Http404
         value = request.POST.get("adaptation", "automatic")
         override: int | str | None = None
@@ -117,7 +156,7 @@ def review(request: HttpRequest, analysis_id: int) -> HttpResponse:
             minutes, seconds = request.POST.get("time", "0:00").split(":", 1)
             override = round((int(minutes) * 60 + int(seconds)) * 22.4)
         result = coach_player_replay(
-            family, replay.record, difficulty=analysis["difficulty"], adaptation_override=override
+            family, execution.record, difficulty=analysis["difficulty"], adaptation_override=override
         )
         store.update_analysis(analysis_id, result)
         analysis = store.get_analysis(analysis_id)

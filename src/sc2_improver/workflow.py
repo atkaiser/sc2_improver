@@ -18,10 +18,7 @@ def rebuild_reference_analysis(
     """Build current results, then reapply compatible Player intent."""
     prederived = discovered is not None and all("plan" in family for family in discovered)
     if discovered is None:
-        records = [
-            replay.record for replay in library.list_replays(kind="reference")
-            if replay.status == "success"
-        ]
+        records = [execution.record for execution in library.list_executions(kind="reference")]
         families = discover_build_families(records)
     else:
         families = deepcopy(discovered)
@@ -46,10 +43,13 @@ def rebuild_reference_analysis(
             else:
                 library.set_correction_status(correction["id"], "review")
         elif correction["kind"] == "split" and target:
-            selected_hashes = set(payload.get("member_sha256", []))
+            selected_identities = set(
+                payload.get("member_execution_id", payload.get("member_sha256", []))
+            )
             selected = [
                 member for member in target.get("members", [])
-                if member.get("content_sha256") in selected_hashes
+                if (member.get("execution_id") or member.get("content_sha256"))
+                in selected_identities
             ]
             remaining = [member for member in target.get("members", []) if member not in selected]
             if selected and remaining:
@@ -57,7 +57,7 @@ def rebuild_reference_analysis(
                 target["member_count"] = len(remaining)
                 target["confidence"] = _confidence(len(remaining))
                 child = deepcopy(target)
-                seed = target["key"] + "|" + "|".join(sorted(selected_hashes))
+                seed = target["key"] + "|" + "|".join(sorted(selected_identities))
                 child["key"] = hashlib.sha256(seed.encode()).hexdigest()[:16]
                 child["members"] = selected
                 child["member_count"] = len(selected)

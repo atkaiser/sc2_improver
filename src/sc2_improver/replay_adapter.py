@@ -1,4 +1,4 @@
-"""Narrow replay-parser adapter used by the TvZ extraction spike.
+"""Normalized replay-parser adapter for Terran coaching replays.
 
 Third-party replay objects stop at this module. Callers receive JSON-compatible,
 versioned application records with integer game loops as canonical time.
@@ -17,7 +17,7 @@ import sc2reader
 from spawningtool.parser import parse_replay
 
 
-EXTRACTION_SCHEMA_VERSION = 1
+EXTRACTION_SCHEMA_VERSION = 2
 CHECKPOINT_LOOPS = (6_720, 8_064, 9_408)  # 5:00, 6:00, 7:00 at 22.4 loops/sec.
 DISPLAY_SECONDS_PER_LOOP = 1 / 22.4
 LIFECYCLE_TYPES = {
@@ -120,12 +120,16 @@ def _normalize_players(replay: Any) -> list[dict[str, Any]]:
     ]
 
 
-def _terran_matchup(replay: Any, terran_pid: int) -> str | None:
-    opponents = [player.play_race for player in replay.players if player.pid != terran_pid]
-    if len(opponents) != 1:
+def _matchup(replay: Any) -> str | None:
+    if len(replay.players) != 2:
         return None
-    opponent_code = {"Terran": "T", "Zerg": "Z", "Protoss": "P"}.get(opponents[0])
-    return f"Tv{opponent_code}" if opponent_code else None
+    races = [player.play_race for player in replay.players]
+    if races.count("Terran") == 2:
+        return "TvT"
+    if races.count("Terran") != 1:
+        return None
+    opponent = next(race for race in races if race != "Terran")
+    return {"Zerg": "TvZ", "Protoss": "TvP"}.get(opponent)
 
 
 def _normalize_actions(
@@ -413,14 +417,9 @@ def extract_replay(path: str | Path, cutoff_loop: int = 13_440) -> dict[str, Any
     except Exception as error:  # The adapter deliberately converts parser exceptions.
         return _failure_record(replay_path, "sc2reader", error, perf_counter() - started)
 
-    terrans = [player for player in replay.players if player.play_race == "Terran"]
-    if len(replay.players) != 2 or len(terrans) != 1:
-        error = ValueError("expected one Terran participant in a two-player replay")
-        return _failure_record(replay_path, "matchup_validation", error, perf_counter() - started)
-    terran = terrans[0]
-    matchup = _terran_matchup(replay, terran.pid)
-    if matchup != "TvZ":
-        error = ValueError(f"expected TvZ replay, observed {matchup or 'unknown'}")
+    matchup = _matchup(replay)
+    if not matchup:
+        error = ValueError("expected a two-player replay with at least one Terran participant")
         return _failure_record(replay_path, "matchup_validation", error, perf_counter() - started)
 
     try:
@@ -430,18 +429,26 @@ def extract_replay(path: str | Path, cutoff_loop: int = 13_440) -> dict[str, Any
     except Exception as error:
         return _failure_record(replay_path, "spawningtool", error, perf_counter() - started)
 
-    opponent = next(player for player in replay.players if player.pid != terran.pid)
     warnings: list[dict[str, Any]] = []
+    content_sha256 = _sha256(replay_path)
+    normalized_players = _normalize_players(replay)
+    players_by_id = {player["id"]: player for player in normalized_players}
     try:
-        terran_execution = _normalize_execution(replay, parsed, terran, cutoff_loop, warnings)
-        opponent_execution = _normalize_execution(replay, parsed, opponent, cutoff_loop, warnings)
+        executions = [
+            {
+                "execution_id": f"{content_sha256}:{player.pid}",
+                "player": players_by_id[player.pid],
+                **_normalize_execution(replay, parsed, player, cutoff_loop, warnings),
+            }
+            for player in replay.players
+        ]
     except Exception as error:
         return _failure_record(replay_path, "normalization", error, perf_counter() - started)
 
     return {
         "extraction_schema_version": EXTRACTION_SCHEMA_VERSION,
         "source_name": replay_path.name,
-        "content_sha256": _sha256(replay_path),
+        "content_sha256": content_sha256,
         "status": "success",
         "parser_versions": {
             "sc2reader": _package_version("sc2reader"),
@@ -459,9 +466,8 @@ def extract_replay(path: str | Path, cutoff_loop: int = 13_440) -> dict[str, Any
             "speed": replay.speed,
             "matchup": matchup,
         },
-        "players": _normalize_players(replay),
-        "terran_execution": terran_execution,
-        "opponent_execution": opponent_execution,
+        "players": normalized_players,
+        "executions": executions,
         "warnings": warnings,
         "elapsed_seconds": round(perf_counter() - started, 4),
     }

@@ -1,4 +1,4 @@
-"""Validate the replay adapter against a real local TvZ corpus."""
+"""Validate the replay adapter against a real local Terran corpus."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ def _candidate_paths(corpus: Path) -> list[Path]:
     labelled = [
         path
         for path in corpus.glob("*.SC2Replay")
-        if path.name.startswith(("[TvZ]", "[ZvT]"))
+        if path.name.startswith(("[TvZ]", "[ZvT]", "[TvP]", "[PvT]", "[TvT]"))
     ]
     return sorted(labelled, key=lambda path: path.name.casefold())
 
@@ -82,15 +82,17 @@ def compact_fixture(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "warnings",
             )
         }
-        for role in ("terran_execution", "opponent_execution"):
-            execution = record[role]
-            item[role] = {
+        item["executions"] = []
+        for execution in record["executions"]:
+            item["executions"].append({
+                "execution_id": execution["execution_id"],
                 "player_id": execution["player_id"],
+                "player": execution["player"],
                 "actions": execution["actions"],
                 "upgrades": execution["upgrades"],
                 "position_samples": execution["position_samples"][::3],
                 "benchmarks": execution["benchmarks"],
-            }
+            })
         compact.append(item)
     return compact
 

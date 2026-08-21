@@ -53,12 +53,18 @@ class ImportJobRunner:
                     job_id, progress=index,
                     message=f"Parsed {index}/{len(candidates)} · {candidate.name}",
                 )
+            self.library.update_job(job_id, message="Refreshing outdated replay analysis")
+            refresh = self.library.reextract_outdated()
+            failed += refresh.failed
             if kind == "reference":
                 self.library.update_job(job_id, message="Discovering Build Families")
                 rebuild_reference_analysis(self.library)
             self.library.update_job(
                 job_id, status="completed",
-                message=f"Imported {imported}; {duplicates} duplicate; {failed} failed.",
+                message=(
+                    f"Imported {imported}; {duplicates} duplicate; "
+                    f"{refresh.refreshed} refreshed; {failed} failed."
+                ),
             )
         except Exception as error:
             self.library.update_job(job_id, status="failed", error=f"{type(error).__name__}: {error}")
