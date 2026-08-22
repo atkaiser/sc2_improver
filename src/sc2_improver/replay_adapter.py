@@ -22,7 +22,7 @@ from .replay_state import (
 )
 
 
-EXTRACTION_SCHEMA_VERSION = 2
+EXTRACTION_SCHEMA_VERSION = 3
 CHECKPOINT_LOOPS = (6_720, 8_064, 9_408)  # 5:00, 6:00, 7:00 at 22.4 loops/sec.
 DISPLAY_SECONDS_PER_LOOP = 1 / 22.4
 LIFECYCLE_TYPES = {
@@ -99,7 +99,11 @@ def _normalize_players(replay: Any) -> list[dict[str, Any]]:
 
 
 def _matchup(replay: Any) -> str | None:
-    if len(replay.players) != 2:
+    if (
+        len(replay.players) != 2
+        or replay.real_type != "1v1"
+        or len({player.team.number for player in replay.players}) != 2
+    ):
         return None
     races = [player.play_race for player in replay.players]
     if races.count("Terran") == 2:
@@ -366,8 +370,8 @@ def extract_replay(path: str | Path, cutoff_loop: int = 13_440) -> dict[str, Any
         return _failure_record(replay_path, "sc2reader", error, perf_counter() - started)
 
     matchup = _matchup(replay)
-    if not matchup:
-        error = ValueError("expected a two-player replay with at least one Terran participant")
+    if not any(player.play_race == "Terran" for player in replay.players):
+        error = ValueError("expected a replay with at least one Terran participant")
         return _failure_record(replay_path, "matchup_validation", error, perf_counter() - started)
 
     try:

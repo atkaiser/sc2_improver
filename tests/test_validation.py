@@ -1,4 +1,5 @@
 from sc2_improver.validation import _spread_sample, compact_fixture, summarize
+from sc2_improver.replay_adapter import EXTRACTION_SCHEMA_VERSION
 
 
 def test_spread_sample_covers_the_ordered_corpus() -> None:
@@ -43,7 +44,7 @@ def test_compact_fixture_removes_commands_and_downsamples_positions() -> None:
         "benchmarks": [],
     }
     record = {
-        "extraction_schema_version": 2,
+        "extraction_schema_version": EXTRACTION_SCHEMA_VERSION,
         "source_name": "example.SC2Replay",
         "content_sha256": "abc",
         "status": "success",
