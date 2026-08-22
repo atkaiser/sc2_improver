@@ -122,10 +122,10 @@ def practice(request: HttpRequest) -> HttpResponse:
                     }
                 )
                 return render(request, "practice.html", context)
-            if (selected.matchup, selected.patch) != (family["matchup"], family["patch"]):
+            if selected.patch != family["patch"]:
                 context["message"] = (
-                    f"The replay ({selected.matchup}, {selected.patch}) does not match "
-                    f"the selected Build Family ({family['matchup']}, {family['patch']})."
+                    f"The replay patch ({selected.patch}) does not match "
+                    f"the selected Build Family patch ({family['patch']})."
                 )
                 return render(request, "practice.html", context, status=400)
             coaching = coach_player_replay(family, selected.record, difficulty=difficulty)

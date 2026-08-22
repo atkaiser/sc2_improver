@@ -22,7 +22,9 @@ The four stages are:
 
 1. Import a directory of professional reference replays.
 2. Inspect, rename, merge, or split automatically proposed Build Families.
-3. Select the intended family, difficulty, and one practice replay.
+3. Select the intended family, difficulty, and one Terran Build Execution from a
+   practice replay. Practice replays may be one-versus-one or team games with any
+   opponent composition; only the balance patch must match the selected family.
 4. Review one earliest Meaningful Divergence, its causal evidence, the automatic
    Adaptation Point, and timestamp benchmarks.
 

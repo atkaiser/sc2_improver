@@ -11,6 +11,30 @@ from sc2_improver.replay_adapter import (
 )
 
 
+def extract_stubbed_replay(
+    tmp_path, monkeypatch, players, *, filename: str, real_type: str
+) -> dict:
+    replay_path = tmp_path / filename
+    replay_path.write_bytes(filename.encode())
+    replay = SimpleNamespace(
+        players=players, events=[], release_string="5.0.16.97563", base_build=97563,
+        date=None, map_name="Test Map", real_length=SimpleNamespace(seconds=600),
+        category="Ladder", real_type=real_type, expansion="LotV", speed="Faster",
+    )
+    parsed = {
+        "buildOrderExtracted": True,
+        "players": {
+            player.pid: {"buildOrder": [
+                {"frame": 100, "time": "0:04", "name": "SCV", "supply": 12}
+            ]}
+            for player in players
+        },
+    }
+    monkeypatch.setattr(replay_adapter.sc2reader, "load_replay", lambda *_args, **_kwargs: replay)
+    monkeypatch.setattr(replay_adapter, "parse_replay", lambda *_args, **_kwargs: parsed)
+    return extract_replay(replay_path)
+
+
 def test_display_time_uses_faster_speed_game_loops() -> None:
     assert _display_time(6_720) == "5:00"
     assert _display_time(8_064) == "6:00"
@@ -59,8 +83,6 @@ def test_failure_record_survives_an_unreadable_source(tmp_path) -> None:
 def test_extracts_each_terran_participant_as_a_stable_tvt_build_execution(
     tmp_path, monkeypatch
 ) -> None:
-    replay_path = tmp_path / "mirror.SC2Replay"
-    replay_path.write_bytes(b"one replay")
     players = [
         SimpleNamespace(
             pid=1, name="Alpha", pick_race="Terran", play_race="Terran",
@@ -71,22 +93,9 @@ def test_extracts_each_terran_participant_as_a_stable_tvt_build_execution(
             team=SimpleNamespace(number=2), result="Loss",
         ),
     ]
-    replay = SimpleNamespace(
-        players=players, events=[], release_string="5.0.16.97563", base_build=97563,
-        date=None, map_name="Test LE", real_length=SimpleNamespace(seconds=600),
-        category="Ladder", real_type="1v1", expansion="LotV", speed="Faster",
+    record = extract_stubbed_replay(
+        tmp_path, monkeypatch, players, filename="mirror.SC2Replay", real_type="1v1"
     )
-    parsed = {
-        "buildOrderExtracted": True,
-        "players": {
-            1: {"buildOrder": [{"frame": 100, "time": "0:04", "name": "SCV", "supply": 12}]},
-            2: {"buildOrder": [{"frame": 110, "time": "0:05", "name": "SCV", "supply": 12}]},
-        },
-    }
-    monkeypatch.setattr(replay_adapter.sc2reader, "load_replay", lambda *_args, **_kwargs: replay)
-    monkeypatch.setattr(replay_adapter, "parse_replay", lambda *_args, **_kwargs: parsed)
-
-    record = extract_replay(replay_path)
 
     assert record["status"] == "success"
     assert record["metadata"]["matchup"] == "TvT"
@@ -96,3 +105,45 @@ def test_extracts_each_terran_participant_as_a_stable_tvt_build_execution(
         f"{record['content_sha256']}:2",
     ]
     assert all(item["player"]["actual_race"] == "Terran" for item in record["executions"])
+
+
+def test_extracts_team_replay_without_forcing_a_one_on_one_matchup(
+    tmp_path, monkeypatch
+) -> None:
+    races = ("Terran", "Zerg", "Protoss", "Zerg")
+    players = [
+        SimpleNamespace(
+            pid=index, name=f"Player {index}", pick_race=race, play_race=race,
+            team=SimpleNamespace(number=1 if index < 3 else 2), result="Win" if index < 3 else "Loss",
+        )
+        for index, race in enumerate(races, 1)
+    ]
+    record = extract_stubbed_replay(
+        tmp_path, monkeypatch, players, filename="team.SC2Replay", real_type="2v2"
+    )
+
+    assert record["status"] == "success"
+    assert record["metadata"]["matchup"] is None
+    assert record["metadata"]["type"] == "2v2"
+    assert len(record["executions"]) == 4
+
+
+def test_two_allied_players_do_not_create_a_reference_matchup(
+    tmp_path, monkeypatch
+) -> None:
+    players = [
+        SimpleNamespace(
+            pid=1, name="Terran", pick_race="Terran", play_race="Terran",
+            team=SimpleNamespace(number=1), result="Win",
+        ),
+        SimpleNamespace(
+            pid=2, name="Protoss", pick_race="Protoss", play_race="Protoss",
+            team=SimpleNamespace(number=1), result="Win",
+        ),
+    ]
+    record = extract_stubbed_replay(
+        tmp_path, monkeypatch, players, filename="allied.SC2Replay", real_type="2v0"
+    )
+
+    assert record["status"] == "success"
+    assert record["metadata"]["matchup"] is None

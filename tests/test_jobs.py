@@ -4,6 +4,7 @@ from pathlib import Path
 
 from sc2_improver.jobs import ImportJobRunner
 from sc2_improver.library import ReplayLibrary
+from sc2_improver.replay_adapter import EXTRACTION_SCHEMA_VERSION
 
 
 def test_import_job_persists_progress_and_rebuilds_reference_results(tmp_path: Path) -> None:
@@ -15,7 +16,7 @@ def test_import_job_persists_progress_and_rebuilds_reference_results(tmp_path: P
     def parser(path: Path) -> dict:
         player = {"id": 1, "name": "Pro", "actual_race": "Terran"}
         return {
-            "extraction_schema_version": 2,
+            "extraction_schema_version": EXTRACTION_SCHEMA_VERSION,
             "status": "success", "source_name": path.name,
             "metadata": {"matchup": "TvZ", "release": "5.0.16"},
             "players": [player],
@@ -47,7 +48,7 @@ def test_reference_import_job_reextracts_outdated_managed_replays(tmp_path: Path
             }
         player = {"id": 1, "name": "Pro", "actual_race": "Terran"}
         return {
-            "extraction_schema_version": 2, "status": "success",
+            "extraction_schema_version": EXTRACTION_SCHEMA_VERSION, "status": "success",
             "metadata": {"matchup": "TvP", "release": "5.0.16"},
             "players": [player],
             "executions": [{"player_id": 1, "player": player, "actions": []}],
@@ -68,7 +69,7 @@ def test_reference_import_rebuilds_only_the_affected_partition(tmp_path: Path) -
     replay_path.write_bytes(b"new tvz")
     player = {"id": 1, "name": "Pro", "actual_race": "Terran"}
     library = ReplayLibrary(tmp_path / "data", parser=lambda _path: {
-        "extraction_schema_version": 2, "status": "success",
+        "extraction_schema_version": EXTRACTION_SCHEMA_VERSION, "status": "success",
         "metadata": {"matchup": "TvZ", "release": "5.0.16"},
         "players": [player],
         "executions": [{"player_id": 1, "player": player, "actions": []}],
@@ -96,7 +97,7 @@ def test_player_import_rebuilds_reference_partitions_refreshed_in_the_same_job(
     def parser(_path: Path) -> dict:
         nonlocal calls
         calls += 1
-        version = 1 if calls == 1 else 2
+        version = 1 if calls == 1 else EXTRACTION_SCHEMA_VERSION
         return {
             "extraction_schema_version": version, "status": "success",
             "metadata": {"matchup": "TvZ", "release": "5.0.16"},

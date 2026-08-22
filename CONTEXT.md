@@ -6,11 +6,15 @@ The sole user of the coaching tool. The Player's main race is Terran.
 
 ## Matchup
 
-One of the three Terran opponent pairings: Terran versus Terran (TvT), Terran versus Zerg (TvZ), or Terran versus Protoss (TvP).
+One of the three one-versus-one Terran opponent pairings: Terran versus Terran (TvT), Terran versus Zerg (TvZ), or Terran versus Protoss (TvP). Matchup partitions professional reference evidence and Build Families; a Practice Replay need not have a one-versus-one Matchup.
 
 ## Pro Replay
 
 A StarCraft II replay containing a professional player's execution that may be used as coaching reference material.
+
+## Practice Replay
+
+A replay containing the Player's Terran Build Execution for comparison with an explicitly selected Build Family. It may come from any game format or opponent composition, including team games. Its balance patch must remain compatible with the selected family.
 
 ## Replay Collection
 
@@ -26,7 +30,7 @@ A group of strategically equivalent professional executions for one Matchup. A f
 
 ## Build Execution
 
-The observable actions and game state from one player in one replay, interpreted as an instance of a Build Family. Its identity is the replay and participant together; a TvT replay therefore contains two distinct Build Executions.
+The observable actions and game state from one player in one replay, interpreted as an instance of a Build Family. Its identity is the replay and participant together; a TvT replay therefore contains two distinct Build Executions, and a team replay contains one for every participant independently of the opposing teams.
 
 Every Terran participant in a supplied Pro Replay is presumed suitable as a reference Build Execution.
 

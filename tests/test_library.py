@@ -4,6 +4,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from sc2_improver.library import ReplayLibrary
+from sc2_improver.replay_adapter import EXTRACTION_SCHEMA_VERSION
 from sc2_improver.workflow import rebuild_reference_analysis
 
 
@@ -13,7 +14,7 @@ def participant_record(content_hash: str = "parser-hash") -> dict:
         {"id": 2, "name": "Bravo", "actual_race": "Terran"},
     ]
     return {
-        "extraction_schema_version": 2,
+        "extraction_schema_version": EXTRACTION_SCHEMA_VERSION,
         "status": "success",
         "source_name": "mirror.SC2Replay",
         "content_sha256": content_hash,
