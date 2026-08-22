@@ -204,6 +204,9 @@ def test_uses_a_later_worker_benchmark_as_soft_economy_evidence() -> None:
     coaching = coach_player_replay(family, player)
 
     assert coaching["benchmark_results"][0]["status"] == "fail"
+    assert coaching["benchmark_results"][0]["misses"][0] == (
+        "27 workers, below the observed value of 35"
+    )
     assert coaching["diagnosis"]["action"] == "CommandCenter"
     assert coaching["diagnosis"]["confidence"] == "medium"
 

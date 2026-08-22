@@ -764,6 +764,12 @@ def _practice_correction(step: dict[str, Any]) -> str:
     return f"At {step.get('supply', 'the planned')} supply, start {step.get('display_name', step['name'])}{requirement}."
 
 
+def _below_observed(actual: int | float, label: str, expected: list[int]) -> str:
+    if expected[0] == expected[1]:
+        return f"{actual} {label}, below the observed value of {expected[0]}"
+    return f"{actual} {label}, below the observed {expected[0]}–{expected[1]} range"
+
+
 def coach_player_replay(
     family: dict[str, Any],
     player_record: dict[str, Any],
@@ -821,17 +827,17 @@ def coach_player_replay(
             observed_state = _state_at(_execution(player_record), benchmark["loop"])
             misses = []
             if observed_state["workers"] < benchmark["workers"][0]:
-                misses.append(
-                    f"{observed_state['workers']} workers, below the observed {benchmark['workers'][0]}–{benchmark['workers'][1]} range"
-                )
+                misses.append(_below_observed(
+                    observed_state["workers"], "workers", benchmark["workers"]
+                ))
             if observed_state["supply"] < benchmark["supply"][0]:
-                misses.append(
-                    f"{observed_state['supply']} supply, below the observed {benchmark['supply'][0]}–{benchmark['supply'][1]} range"
-                )
+                misses.append(_below_observed(
+                    observed_state["supply"], "supply", benchmark["supply"]
+                ))
             for name, expected in benchmark.get("completed", {}).items():
                 actual = observed_state["completed"].get(name, 0)
                 if expected[0] > 0 and actual < expected[0]:
-                    misses.append(f"{actual} {name}, below the observed {expected[0]}–{expected[1]} range")
+                    misses.append(_below_observed(actual, name, expected))
             status = "fail" if misses else "pass"
         benchmark_results.append(
             {

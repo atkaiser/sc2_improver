@@ -25,6 +25,34 @@ def test_four_stage_local_workflow_is_navigable(tmp_path: Path) -> None:
     assert b"Prepare a Practice Replay" in practice.content
 
 
+def test_benchmark_single_values_do_not_render_as_ranges(tmp_path: Path) -> None:
+    data_root = tmp_path / "data"
+    configure_django(data_root, migrate=True)
+    store = ReplayLibrary(data_root, parser=lambda _path: {})
+    store.replace_families(
+        [{
+            "key": "single-value", "name": "Test family", "matchup": "TvP",
+            "patch": "5.0.16", "confidence": "provisional", "member_count": 1,
+            "members": [], "plan": [], "horizon_time": "7:00",
+            "signature": {
+                "opening": "Reaper Expand", "transition": "Test",
+                "third_base": "Two-base first", "first_air": "Medivac first",
+            },
+            "plain_text": "", "clock_benchmarks": [{
+                "label": "5:00", "workers": [35, 35], "supply": [58, 60],
+            }],
+        }],
+        analysis_version=2,
+    )
+
+    response = Client().get("/families/single-value/")
+
+    assert response.status_code == 200
+    assert b"35 SCVs" in response.content
+    assert b"35\xe2\x80\x9335" not in response.content
+    assert b"58\xe2\x80\x9360 supply" in response.content
+
+
 def test_practice_flow_requires_explicit_player_selection_for_tvt(tmp_path: Path) -> None:
     data_root = tmp_path / "data"
     configure_django(data_root, migrate=True)
