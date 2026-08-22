@@ -120,6 +120,42 @@ def test_derives_clock_and_milestone_benchmarks() -> None:
     assert factory["supply"] == [21, 21]
 
 
+def test_compares_player_state_at_clock_and_milestone_benchmarks() -> None:
+    build = [
+        action("SupplyDepot", 28, 10), action("Barracks", 55, 13),
+        action("CommandCenter", 123, 17), action("Factory", 160, 21),
+    ]
+    reference = record("Pro", build)
+    reference["terran_execution"].update({
+        "lifecycle": [
+            {"loop": build[1]["loop"], "kind": "UnitBornEvent", "unit_id": 1, "unit_type": "Barracks"},
+            {"loop": build[3]["loop"], "kind": "UnitInitEvent", "unit_id": 2, "unit_type": "Factory"},
+        ],
+        "stats": [{"loop": build[3]["loop"], "food_used": 21, "workers_active_count": 20}],
+        "upgrades": [{"loop": build[3]["loop"], "name": "Stimpack"}],
+        "benchmarks": [],
+    })
+    family = derive_family(discover_build_families([reference])[0])
+    player = record("Player", build)
+    player["terran_execution"].update({
+        "lifecycle": [
+            {"loop": build[1]["loop"], "kind": "UnitBornEvent", "unit_id": 1, "unit_type": "Barracks"},
+            {"loop": build[3]["loop"], "kind": "UnitInitEvent", "unit_id": 2, "unit_type": "Factory"},
+        ],
+        "commands": [],
+        "stats": [{"loop": build[3]["loop"], "food_used": 21, "workers_active_count": 20}],
+        "upgrades": [{"loop": build[3]["loop"], "name": "Stimpack"}],
+    })
+
+    coaching = coach_player_replay(family, player)
+
+    factory = next(item for item in coaching["milestone_benchmark_results"] if item["action_name"] == "Factory")
+    assert factory["status"] == "pass"
+    assert factory["observed"]["completed"] == {"Barracks": 1}
+    assert factory["observed"]["in_progress"] == {"Factory": 1}
+    assert factory["observed"]["upgrades"] == ["Stimpack"]
+
+
 def test_coaches_the_earliest_supported_cause_instead_of_its_symptoms() -> None:
     reference = [
         action("SupplyDepot", 28, 10), action("Barracks", 55, 13), action("Refinery", 61, 13),
@@ -163,8 +199,11 @@ def test_stops_comparison_at_an_automatic_adaptation_point() -> None:
         {
             "commands": [], "stats": [], "upgrades": [],
             "lifecycle": [
+                {"loop": round(145 * 22.4), "kind": "UnitDiedEvent", "unit_id": 99, "unit_type": "Reaper"},
+                *[
                 {"loop": round(seconds * 22.4), "kind": "UnitDiedEvent", "unit_id": index, "unit_type": "SCV"}
                 for index, seconds in enumerate((150, 156, 162), 1)
+                ],
             ],
         }
     )
@@ -174,6 +213,11 @@ def test_stops_comparison_at_an_automatic_adaptation_point() -> None:
     assert coaching["adaptation_point"]["time"] == "2:30"
     factory = next(item for item in coaching["action_results"] if item["action"] == "Factory")
     assert factory["status"] == "not_reliable"
+    factory_benchmark = next(
+        item for item in coaching["milestone_benchmark_results"]
+        if item["action_name"] == "Factory"
+    )
+    assert factory_benchmark["status"] == "not_reliable"
     assert coaching["diagnosis"] is None
 
 
@@ -281,8 +325,96 @@ def test_derives_matchup_milestones_horizons_and_learned_response_rarity() -> No
     )
     coaching = coach_player_replay(family, player)
 
-    assert coaching["adaptation_point"]["time"] == "4:20"
-    assert "uncommon in this Matchup and patch" in coaching["adaptation_point"]["reasons"][0]
+    assert coaching["adaptation_point"] is None
+
+
+def test_uncommon_response_requires_a_downstream_plan_or_economy_effect() -> None:
+    build = [
+        action("Barracks", 55, 13), action("Refinery", 61, 13),
+        action("Reaper", 104, 16), action("CommandCenter", 123, 17),
+        action("Factory", 160, 21), action("Starport", 205, 26),
+        action("Cyclone", 220, 30), action("Raven", 245, 36),
+    ]
+    family = derive_family(discover_build_families([
+        record(name, build, "TvT") for name in ("A", "B", "C")
+    ])[0])
+    player = record(
+        "Player",
+        [*build[:6], action("Bunker", 210, 28), action("Bunker", 220, 30)],
+        "TvT",
+    )
+    player["terran_execution"].update(
+        {"lifecycle": [], "commands": [], "stats": [], "upgrades": []}
+    )
+
+    coaching = coach_player_replay(family, player)
+
+    assert coaching["adaptation_point"]["time"] == "3:30"
+    assert "Cyclone" in coaching["adaptation_point"]["reasons"][0]
+
+
+def test_player_can_move_adaptation_only_to_an_observed_event() -> None:
+    build = [
+        action("Barracks", 55, 13), action("CommandCenter", 123, 17),
+        action("Factory", 160, 21), action("Starport", 205, 26),
+        action("Raven", 245, 36),
+    ]
+    family = derive_family(discover_build_families([record("Pro", build, "TvT")])[0])
+    player = record(
+        "Player", [*build[:-1], action("Bunker", 210, 28), action("Bunker", 220, 30)], "TvT"
+    )
+    player["terran_execution"].update(
+        {"lifecycle": [], "commands": [], "stats": [], "upgrades": []}
+    )
+    event_loop = action("Bunker", 210, 28)["loop"]
+
+    coaching = coach_player_replay(family, player, adaptation_override=event_loop)
+
+    assert coaching["adaptation_point"]["reasons"] == ["Bunker started"]
+    assert coaching["adaptation_candidates"][0]["loop"] == event_loop
+
+    try:
+        coach_player_replay(family, player, adaptation_override=12345)
+    except ValueError as error:
+        assert "observed event" in str(error)
+    else:
+        raise AssertionError("arbitrary timestamps must be rejected")
+
+
+def test_routine_single_unit_loss_is_not_an_adaptation_candidate() -> None:
+    build = [action("Barracks", 55, 13), action("CommandCenter", 123, 17)]
+    family = derive_family(discover_build_families([record("Pro", build)])[0])
+    player = record("Player", build)
+    player["terran_execution"].update({
+        "commands": [], "stats": [], "upgrades": [],
+        "lifecycle": [{
+            "loop": action("Reaper", 150, 20)["loop"], "kind": "UnitDiedEvent",
+            "unit_id": 1, "unit_type": "Reaper",
+        }],
+    })
+
+    coaching = coach_player_replay(family, player)
+
+    assert coaching["adaptation_candidates"] == []
+
+
+def test_technology_addon_loss_is_a_direct_forcing_event() -> None:
+    build = [action("Barracks", 55, 13), action("CommandCenter", 123, 17)]
+    family = derive_family(discover_build_families([record("Pro", build)])[0])
+    player = record("Player", build)
+    loss_loop = action("StarportTechLab", 180, 25)["loop"]
+    player["terran_execution"].update({
+        "commands": [], "stats": [], "upgrades": [],
+        "lifecycle": [{
+            "loop": loss_loop, "kind": "UnitDiedEvent", "unit_id": 1,
+            "unit_type": "StarportTechLab",
+        }],
+    })
+
+    coaching = coach_player_replay(family, player)
+
+    assert coaching["adaptation_point"]["loop"] == loss_loop
+    assert coaching["adaptation_candidates"][0]["loop"] == loss_loop
 
 
 def test_missing_package_evidence_lowers_family_confidence() -> None:
@@ -326,3 +458,71 @@ def test_shared_meaningful_divergence_diagnosis_runs_for_tvp_and_tvt() -> None:
 
         assert coaching["diagnosis"]["action"] == "Factory"
         assert coaching["diagnosis"]["causal_chain"][1]["action"] == "Starport"
+
+
+def test_supply_cap_evidence_links_a_depot_miss_to_later_actions() -> None:
+    build = [
+        action("SupplyDepot", 28, 10), action("Barracks", 55, 13),
+        action("Refinery", 61, 13), action("CommandCenter", 123, 17),
+    ]
+    family = derive_family(discover_build_families([
+        record(name, build) for name in ("A", "B", "C")
+    ])[0])
+    player = record("Player", [
+        action("SupplyDepot", 55, 10), action("Barracks", 82, 13),
+        action("Refinery", 88, 13), action("CommandCenter", 150, 17),
+    ])
+    player["terran_execution"].update({
+        "lifecycle": [], "commands": [], "upgrades": [],
+        "stats": [{"loop": action("SupplyDepot", 45, 10)["loop"], "food_used": 15, "food_made": 15}],
+    })
+
+    coaching = coach_player_replay(family, player)
+
+    assert coaching["diagnosis"]["action"] == "SupplyDepot"
+    assert "supply cap" in coaching["diagnosis"]["causal_chain"][1]["reason"]
+
+
+def test_production_capability_links_a_structure_miss_to_unit_output() -> None:
+    build = [
+        action("Barracks", 55, 13), action("CommandCenter", 123, 17),
+        action("Factory", 160, 21), action("Hellion", 190, 25),
+    ]
+    family = derive_family(discover_build_families([
+        record(name, build) for name in ("A", "B", "C")
+    ])[0])
+    player = record("Player", [
+        action("Barracks", 55, 13), action("CommandCenter", 123, 17),
+        action("Factory", 190, 21), action("Hellion", 220, 25),
+    ])
+    player["terran_execution"].update(
+        {"lifecycle": [], "commands": [], "stats": [], "upgrades": []}
+    )
+
+    coaching = coach_player_replay(family, player)
+
+    assert coaching["diagnosis"]["action"] == "Factory"
+    assert "production capability" in coaching["diagnosis"]["causal_chain"][1]["reason"]
+
+
+def test_gas_economy_links_a_refinery_miss_to_later_technology() -> None:
+    build = [
+        action("Barracks", 55, 13), action("Refinery", 61, 13),
+        action("CommandCenter", 123, 17), action("Factory", 160, 21),
+    ]
+    family = derive_family(discover_build_families([
+        record(name, build) for name in ("A", "B", "C")
+    ])[0])
+    player = record("Player", [
+        action("Barracks", 55, 13), action("Refinery", 91, 13),
+        action("CommandCenter", 123, 17), action("Factory", 190, 21),
+    ])
+    player["terran_execution"].update(
+        {"lifecycle": [], "commands": [], "stats": [], "upgrades": []}
+    )
+
+    coaching = coach_player_replay(family, player)
+
+    assert coaching["diagnosis"]["action"] == "Refinery"
+    assert coaching["diagnosis"]["confidence"] == "medium"
+    assert "gas economy" in coaching["diagnosis"]["causal_chain"][1]["reason"]

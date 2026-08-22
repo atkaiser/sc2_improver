@@ -1,0 +1,4 @@
+<p>{{ state.workers|observed_range }} SCVs · {{ state.supply|observed_range }} supply</p>
+{% if state.completed %}<p><strong>Completed:</strong> {% for name, count in state.completed.items %}{{ count|observed_range }} {{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+{% if state.in_progress %}<p><strong>In progress:</strong> {% for name, count in state.in_progress.items %}{{ count|observed_range }} {{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+{% if state.upgrades %}<p><strong>Upgrades:</strong> {{ state.upgrades|join:", " }}</p>{% endif %}

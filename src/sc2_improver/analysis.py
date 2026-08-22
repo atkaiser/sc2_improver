@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import hashlib
-from collections import Counter
 from collections import defaultdict
 from copy import deepcopy
 from typing import Any, Iterable
+
+from .matchup_profiles import MatchupProfile
+from .replay_state import project_replay_state
 
 
 LOOPS_PER_SECOND = 22.4
@@ -32,11 +34,6 @@ STRUCTURES = {
 }
 REACTIONS = {"Bunker", "MissileTurret", "SensorTower"}
 SUPPORTED_MATCHUPS = {"TvZ", "TvP", "TvT"}
-PROFILE_REACTIONS = {
-    "TvZ": ("Bunker", "MissileTurret"),
-    "TvP": ("Bunker", "MissileTurret", "SensorTower"),
-    "TvT": ("Bunker", "MissileTurret", "SensorTower"),
-}
 UNIT_LIMITS = {
     "Marine": 1, "Marauder": 1, "Reaper": 1, "Hellion": 6, "Cyclone": 4,
     "Banshee": 2, "Liberator": 2, "Viking": 2, "WidowMine": 4,
@@ -53,6 +50,13 @@ STRICT_REQUIREMENTS = {
     "WidowMine": "Factory", "Cyclone": "Factory", "Stimpack": "BarracksTechLab",
     "DrillingClaws": "FactoryTechLab", "InfernalPreIgniter": "FactoryTechLab",
     "Reaper": "Barracks", "Marine": "Barracks", "Marauder": "BarracksTechLab",
+}
+FORCING_STRUCTURE_TYPES = {
+    "CommandCenter", "OrbitalCommand", "PlanetaryFortress",
+    "Barracks", "Factory", "Starport",
+    "BarracksReactor", "BarracksTechLab", "FactoryReactor", "FactoryTechLab",
+    "StarportReactor", "StarportTechLab",
+    "EngineeringBay", "Armory", "GhostAcademy", "FusionCore",
 }
 
 
@@ -260,45 +264,109 @@ def _tvt_package(actions: list[dict[str, Any]]) -> str:
     return f"{air} {shown_factory} Pressure"
 
 
+def _tvz_identity(actions: list[dict[str, Any]]) -> tuple[tuple[str, ...], dict[str, Any]]:
+    opening, transition = _tvz_opening(actions), _tvz_transition(actions)
+    third, first_air = _third_base_band(actions), _first_air(actions)
+    parts = (opening, transition, third, first_air)
+    return parts, {
+        "opening": opening, "transition": transition, "third_base": third,
+        "first_air": first_air,
+    }
+
+
+def _tvp_identity(actions: list[dict[str, Any]]) -> tuple[tuple[str, ...], dict[str, Any]]:
+    opening, package = _tvp_opening(actions), _tvp_package(actions)
+    third = _tvp_third_posture(actions)
+    air, support = _first_air_name(actions), _tvp_factory_support(actions)
+    parts = [opening, package]
+    if "3 Rax" not in package and third == "Fast 3CC":
+        parts.append(third)
+    return tuple(parts), {
+        "opening": opening, "package": package, "transition": package,
+        "third_base": third, "first_air": f"{air} first", "factory_support": support,
+    }
+
+
+def _tvt_identity(actions: list[dict[str, Any]]) -> tuple[tuple[str, ...], dict[str, Any]]:
+    opening, package = _tvt_opening(actions), _tvt_package(actions)
+    expansion, follow_up = _tvt_expansion(actions), _tvt_transition(actions)
+    air, factory = _tvt_air_control(actions), _tvt_factory_commitment(actions)
+    parts = [opening, package]
+    if follow_up == "Mech":
+        parts.append("Mech follow-up")
+    if expansion == "Fast 3CC" and "Push" not in package:
+        parts.append(expansion)
+    return tuple(parts), {
+        "opening": opening, "package": package, "transition": follow_up,
+        "third_base": expansion, "first_air": f"{air} first", "factory_support": factory,
+    }
+
+
+def _tvz_key_extension(signature: dict[str, Any]) -> list[tuple[str, int]]:
+    transition = signature["transition"]
+    if "Tank" in transition:
+        return [("SiegeTank", 1), ("SiegeTank", 2)]
+    if "Mine" in transition:
+        return [("WidowMine", 1), ("WidowMine", 2)]
+    if "Cyclone" in transition:
+        return [("Cyclone", 1), ("Cyclone", 2)]
+    return []
+
+
+def _tvz_benchmark_extension(signature: dict[str, Any]) -> list[tuple[str, int, str]]:
+    specs = []
+    first_air = signature["first_air"].removesuffix(" first")
+    if first_air in AIR_UNITS:
+        specs.append((first_air, 1, f"First {first_air} starts"))
+    transition = signature["transition"]
+    if "Tank" in transition:
+        specs.append(("SiegeTank", 1, "Tank commitment starts"))
+    elif "Mine" in transition:
+        specs.append(("WidowMine", 1, "Mine commitment starts"))
+    elif "Cyclone" in transition:
+        specs.append(("Cyclone", 2, "Cyclone commitment reached"))
+    if signature["third_base"] != "No third CC":
+        specs.append(("CommandCenter", 2, "Third Command Center starts"))
+    return specs
+
+
+def _other_benchmark_extension(signature: dict[str, Any]) -> list[tuple[str, int, str]]:
+    specs = []
+    support = signature.get("factory_support")
+    first_air = signature["first_air"].removesuffix(" first")
+    if support in {"WidowMine", "SiegeTank", "Cyclone", "Hellion"}:
+        specs.append((support, 1, f"First {DISPLAY_NAMES.get(support, support)} starts"))
+    if first_air in AIR_UNITS:
+        specs.append((first_air, 1, f"First {first_air} starts"))
+    if signature["third_base"] == "Fast 3CC":
+        specs.append(("CommandCenter", 2, "Third Command Center starts"))
+    return specs
+
+
+MATCHUP_PROFILES = {
+    "TvZ": MatchupProfile(
+        "TvZ", _tvz_identity, 7, 9, ("Bunker", "MissileTurret"),
+        _tvz_key_extension, _tvz_benchmark_extension,
+    ),
+    "TvP": MatchupProfile(
+        "TvP", _tvp_identity, 7, 9, ("Bunker", "MissileTurret", "SensorTower"),
+        lambda _signature: [], _other_benchmark_extension,
+    ),
+    "TvT": MatchupProfile(
+        "TvT", _tvt_identity, 7.5, 10, ("Bunker", "MissileTurret", "SensorTower"),
+        lambda _signature: [], _other_benchmark_extension,
+    ),
+}
+
+
 def _signature(record: dict[str, Any]) -> tuple[tuple[str, ...], dict[str, Any]]:
     matchup = record.get("metadata", {}).get("matchup")
     actions = _execution(record)["actions"]
-    if matchup == "TvZ":
-        opening = _tvz_opening(actions)
-        transition = _tvz_transition(actions)
-        third = _third_base_band(actions)
-        first_air = _first_air(actions)
-        parts = (opening, transition, third, first_air)
-        return parts, {
-            "opening": opening, "transition": transition, "third_base": third,
-            "first_air": first_air,
-        }
-    if matchup == "TvP":
-        opening, package = _tvp_opening(actions), _tvp_package(actions)
-        third, air, support = _tvp_third_posture(actions), _first_air_name(actions), _tvp_factory_support(actions)
-        parts = [opening, package]
-        if "3 Rax" not in package and third == "Fast 3CC":
-            parts.append(third)
-        return tuple(parts), {
-            "opening": opening, "package": package, "transition": package,
-            "third_base": third, "first_air": f"{air} first",
-            "factory_support": support,
-        }
-    if matchup == "TvT":
-        opening, package = _tvt_opening(actions), _tvt_package(actions)
-        expansion, follow_up = _tvt_expansion(actions), _tvt_transition(actions)
-        air, factory = _tvt_air_control(actions), _tvt_factory_commitment(actions)
-        parts = [opening, package]
-        if follow_up == "Mech":
-            parts.append("Mech follow-up")
-        if expansion == "Fast 3CC" and "Push" not in package:
-            parts.append(expansion)
-        return tuple(parts), {
-            "opening": opening, "package": package, "transition": follow_up,
-            "third_base": expansion, "first_air": f"{air} first",
-            "factory_support": factory,
-        }
-    raise ValueError(f"unsupported Matchup: {matchup}")
+    try:
+        profile = MATCHUP_PROFILES[matchup]
+    except KeyError as error:
+        raise ValueError(f"unsupported Matchup: {matchup}") from error
+    return profile.identity(actions)
 
 
 def _confidence(member_count: int, name: str) -> str:
@@ -373,24 +441,9 @@ def _nth(record: dict[str, Any], name: str, ordinal: int) -> dict[str, Any] | No
 
 
 def _milestone_keys(family: dict[str, Any]) -> list[tuple[str, int]]:
-    base = [("Barracks", 1), ("Refinery", 1), ("Reaper", 1), ("CommandCenter", 1),
-            ("Factory", 1), ("Starport", 1), ("CommandCenter", 2)]
-    support = family["signature"].get("factory_support")
-    if support in {"WidowMine", "SiegeTank", "Cyclone", "Hellion"}:
-        base.append((support, 1))
-    first_air = family["signature"]["first_air"].removesuffix(" first")
-    if first_air in AIR_UNITS:
-        base.append((first_air, 1))
-    if family["matchup"] != "TvZ":
-        return list(dict.fromkeys(base))
-    transition = family["signature"]["transition"]
-    if "Tank" in transition:
-        base.extend([("SiegeTank", 1), ("SiegeTank", 2)])
-    if "Mine" in transition:
-        base.extend([("WidowMine", 1), ("WidowMine", 2)])
-    if "Cyclone" in transition:
-        base.extend([("Cyclone", 1), ("Cyclone", 2)])
-    return list(dict.fromkeys(base))
+    return MATCHUP_PROFILES[family["matchup"]].milestone_keys(
+        family["signature"], air_units=AIR_UNITS
+    )
 
 
 def _record_distance(left: dict[str, Any], right: dict[str, Any], keys: list[tuple[str, int]]) -> float:
@@ -445,13 +498,7 @@ def _keep_plan_action(action: dict[str, Any], family: dict[str, Any]) -> bool:
 def _plan_horizon(family: dict[str, Any], representative: dict[str, Any]) -> int:
     keys = _milestone_keys(family)
     observed = [item["loop"] for name, ordinal in keys if (item := _nth(representative, name, ordinal))]
-    minimum_minutes = {"TvZ": 7, "TvP": 7, "TvT": 7.5}[family["matchup"]]
-    maximum_minutes = {"TvZ": 9, "TvP": 9, "TvT": 10}[family["matchup"]]
-    endpoint = max(observed, default=minimum_minutes * 60 * LOOPS_PER_SECOND)
-    return round(max(
-        minimum_minutes * 60 * LOOPS_PER_SECOND,
-        min(endpoint + 45 * LOOPS_PER_SECOND, maximum_minutes * 60 * LOOPS_PER_SECOND),
-    ))
+    return MATCHUP_PROFILES[family["matchup"]].horizon(observed, LOOPS_PER_SECOND)
 
 
 def _format_time(loop: int | float) -> str:
@@ -470,25 +517,16 @@ def _state_at(execution: dict[str, Any], loop: int) -> dict[str, Any]:
             "supply": stats.get("food_used", 0),
             "upgrades": existing.get("completed_upgrades", []),
         }
-    units: dict[Any, dict[str, Any]] = {}
-    for event in execution.get("lifecycle", []):
-        if event.get("loop", 0) > loop or event.get("unit_id") is None:
-            continue
-        unit_id, kind = event["unit_id"], event.get("kind")
-        if kind in {"UnitBornEvent", "UnitInitEvent"}:
-            units[unit_id] = {"type": event.get("unit_type"), "alive": True, "complete": kind == "UnitBornEvent"}
-        elif unit_id in units and kind == "UnitDoneEvent":
-            units[unit_id]["complete"] = True
-            units[unit_id]["type"] = event.get("unit_type") or units[unit_id]["type"]
-        elif unit_id in units and kind == "UnitTypeChangeEvent":
-            units[unit_id]["type"] = event.get("unit_type") or units[unit_id]["type"]
-        elif unit_id in units and kind == "UnitDiedEvent":
-            units[unit_id]["alive"] = False
-    completed = Counter(item["type"] for item in units.values() if item["alive"] and item["complete"] and item["type"])
-    in_progress = Counter(item["type"] for item in units.values() if item["alive"] and not item["complete"] and item["type"])
-    stats = next((item for item in reversed(execution.get("stats", [])) if item.get("loop", 0) <= loop), {})
-    upgrades = [item.get("name") for item in execution.get("upgrades", []) if item.get("loop", 0) <= loop and item.get("name")]
-    return {"completed": dict(completed), "in_progress": dict(in_progress), "workers": stats.get("workers_active_count", 0), "supply": stats.get("food_used", 0), "upgrades": upgrades}
+    state = project_replay_state(
+        execution.get("lifecycle", []), execution.get("stats", []),
+        execution.get("upgrades", []), loop,
+    )
+    stats = state["stats"] or {}
+    return {
+        "completed": state["completed"], "in_progress": state["in_progress"],
+        "workers": stats.get("workers_active_count", 0),
+        "supply": stats.get("food_used", 0), "upgrades": state["upgrades"],
+    }
 
 
 def _range(values: list[int | float]) -> list[int]:
@@ -526,30 +564,9 @@ def _clock_benchmarks(family: dict[str, Any], horizon: int) -> list[dict[str, An
 
 
 def _milestone_specs(family: dict[str, Any]) -> list[tuple[str, int, str]]:
-    specs = [("CommandCenter", 1, "Natural Command Center starts"), ("Factory", 1, "Factory starts")]
-    if family["matchup"] != "TvZ":
-        support = family["signature"].get("factory_support")
-        first_air = family["signature"]["first_air"].removesuffix(" first")
-        if support in {"WidowMine", "SiegeTank", "Cyclone", "Hellion"}:
-            specs.append((support, 1, f"First {DISPLAY_NAMES.get(support, support)} starts"))
-        if first_air in AIR_UNITS:
-            specs.append((first_air, 1, f"First {first_air} starts"))
-        if family["signature"]["third_base"] == "Fast 3CC":
-            specs.append(("CommandCenter", 2, "Third Command Center starts"))
-        return list(dict.fromkeys(specs))
-    first_air = family["signature"]["first_air"].removesuffix(" first")
-    if first_air in AIR_UNITS:
-        specs.append((first_air, 1, f"First {first_air} starts"))
-    transition = family["signature"]["transition"]
-    if "Tank" in transition:
-        specs.append(("SiegeTank", 1, "Tank commitment starts"))
-    elif "Mine" in transition:
-        specs.append(("WidowMine", 1, "Mine commitment starts"))
-    elif "Cyclone" in transition:
-        specs.append(("Cyclone", 2, "Cyclone commitment reached"))
-    if family["signature"]["third_base"] != "No third CC":
-        specs.append(("CommandCenter", 2, "Third Command Center starts"))
-    return specs
+    return MATCHUP_PROFILES[family["matchup"]].milestone_specs(
+        family["signature"], air_units=AIR_UNITS
+    )
 
 
 def _milestone_benchmarks(family: dict[str, Any]) -> list[dict[str, Any]]:
@@ -655,11 +672,12 @@ def derive_family(
 
 def _response_rates(records: Iterable[dict[str, Any]], matchup: str) -> dict[str, float]:
     records = list(records)
+    response_actions = MATCHUP_PROFILES[matchup].response_actions
     if not records:
-        return {name: 0.0 for name in PROFILE_REACTIONS[matchup]}
+        return {name: 0.0 for name in response_actions}
     return {
         name: sum(bool(_occurrences(_execution(record)["actions"], name)) for record in records) / len(records)
-        for name in PROFILE_REACTIONS[matchup]
+        for name in response_actions
     }
 
 
@@ -687,6 +705,88 @@ def analyze_reference_collection(records: Iterable[dict[str, Any]]) -> list[dict
     return result
 
 
+def _adaptation_candidates(
+    record: dict[str, Any], family: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Return explainable replay events to which the Player may move the cutoff."""
+    execution = _execution(record)
+    duration_loop = round(
+        record.get("metadata", {}).get("duration_seconds", 0) * LOOPS_PER_SECOND
+    )
+    rarity = family.get("response_rarity") or _response_rates(
+        family.get("members", []), family["matchup"]
+    )
+    candidates = []
+    deaths = sorted(
+        (
+            item for item in execution.get("lifecycle", [])
+            if item.get("kind") == "UnitDiedEvent" and item.get("loop") is not None
+            and (not duration_loop or item["loop"] < duration_loop - LOOPS_PER_SECOND)
+        ),
+        key=lambda item: item["loop"],
+    )
+    for index, item in enumerate(deaths):
+        nearby_workers = [
+            event for event in deaths[index:]
+            if event["loop"] <= item["loop"] + round(25 * LOOPS_PER_SECOND)
+            and event.get("unit_type") == "SCV"
+        ]
+        if item.get("unit_type") in FORCING_STRUCTURE_TYPES or (
+            item.get("unit_type") == "SCV" and len(nearby_workers) >= 3
+        ):
+            candidates.append({
+                "loop": item["loop"], "time": _format_time(item["loop"]),
+                "label": f"{item.get('unit_type') or 'Unit'} lost",
+            })
+
+    uncommon = {name for name, frequency in rarity.items() if frequency < 0.25}
+    reactions = [
+        item for item in execution.get("actions", [])
+        if item.get("loop") is not None and _action_name(item.get("name")) in uncommon
+    ]
+    cancellations = [
+        item for item in execution.get("commands", [])
+        if item.get("loop") is not None and "Cancel" in (item.get("ability_name") or "")
+    ]
+    if (len(reactions) >= 2 or (reactions and cancellations)) and reactions:
+        first_loop = min(item["loop"] for item in reactions + cancellations)
+        if _response_consequence(record, family, first_loop):
+            candidates.extend({
+                "loop": item["loop"], "time": _format_time(item["loop"]),
+                "label": (
+                    f"{DISPLAY_NAMES.get(_action_name(item.get('name')), _action_name(item.get('name')))} started"
+                ),
+            } for item in reactions)
+    unique = {item["loop"]: item for item in candidates}
+    return sorted(unique.values(), key=lambda item: item["loop"])
+
+
+def _response_consequence(
+    record: dict[str, Any], family: dict[str, Any], response_loop: int
+) -> str | None:
+    """Explain the first plan/economy consequence following a defensive response."""
+    for step in family.get("plan", []):
+        if step["loop"] < response_loop:
+            continue
+        observed = _nth(record, step["name"], step["ordinal"])
+        if observed is None:
+            return f"{step['display_name']} was newly missed after the response"
+
+    stats = sorted(_execution(record).get("stats", []), key=lambda item: item.get("loop", 0))
+    before = next((item for item in reversed(stats) if item.get("loop", 0) <= response_loop), None)
+    after = next((item for item in stats if item.get("loop", 0) > response_loop), None)
+    if before and after:
+        workers_before = before.get("workers_active_count")
+        workers_after = after.get("workers_active_count")
+        if workers_before is not None and workers_after is not None and workers_after < workers_before:
+            return f"worker count fell from {workers_before} to {workers_after} after the response"
+        income_before = before.get("minerals_collection_rate")
+        income_after = after.get("minerals_collection_rate")
+        if income_before and income_after is not None and income_after < income_before * 0.8:
+            return "mineral income fell measurably after the response"
+    return None
+
+
 def _adaptation_point(record: dict[str, Any], family: dict[str, Any]) -> dict[str, Any] | None:
     execution = _execution(record)
     duration_loop = round(record.get("metadata", {}).get("duration_seconds", 0) * LOOPS_PER_SECOND)
@@ -695,29 +795,24 @@ def _adaptation_point(record: dict[str, Any], family: dict[str, Any]) -> dict[st
         if event.get("kind") == "UnitDiedEvent"
         and (not duration_loop or event.get("loop", 0) < duration_loop - LOOPS_PER_SECOND)
     ]
-    forcing_types = {
-        "CommandCenter", "OrbitalCommand", "PlanetaryFortress", "Barracks", "Factory",
-        "Starport", "EngineeringBay", "Armory",
-    }
     events = sorted(deaths, key=lambda item: item.get("loop", 0))
     for index, event in enumerate(events):
         loop = event.get("loop", 0)
+        if event.get("unit_type") not in {"SCV", *FORCING_STRUCTURE_TYPES}:
+            continue
         nearby_workers = [
             item for item in events[index:]
             if item.get("loop", 0) <= loop + round(25 * LOOPS_PER_SECOND)
             and item.get("unit_type") == "SCV"
         ]
-        structures = [
-            item for item in events[index:]
-            if item.get("loop", 0) <= loop + round(25 * LOOPS_PER_SECOND)
-            and item.get("unit_type") in forcing_types
-        ]
-        if len(nearby_workers) >= 3 or structures:
+        worker_burst = event.get("unit_type") == "SCV" and len(nearby_workers) >= 3
+        structure_loss = event.get("unit_type") in FORCING_STRUCTURE_TYPES
+        if worker_burst or structure_loss:
             reasons = []
-            if len(nearby_workers) >= 3:
+            if worker_burst:
                 reasons.append(f"{len(nearby_workers)} workers lost in a short episode")
-            if structures:
-                reasons.append(f"{structures[0]['unit_type']} lost or cancelled")
+            if structure_loss:
+                reasons.append(f"{event['unit_type']} lost or cancelled")
             return {"loop": loop, "time": _format_time(loop), "confidence": "high", "reasons": reasons}
 
     rarity = family.get("response_rarity") or _response_rates(
@@ -732,15 +827,17 @@ def _adaptation_point(record: dict[str, Any], family: dict[str, Any]) -> dict[st
     cancellations = [item for item in commands if "Cancel" in (item.get("ability_name") or "")]
     if len(reactions) >= 2 or (reactions and cancellations):
         loop = min([item["loop"] for item in reactions + cancellations])
-        return {
-            "loop": loop,
-            "time": _format_time(loop),
-            "confidence": "medium",
-            "reasons": [
-                "committed defensive response uncommon in this Matchup and patch"
-                + (" with cancellation" if cancellations else "")
-            ],
-        }
+        consequence = _response_consequence(record, family, loop)
+        if consequence:
+            return {
+                "loop": loop,
+                "time": _format_time(loop),
+                "confidence": "medium",
+                "reasons": [
+                    "committed defensive response uncommon in this Matchup and patch; "
+                    + consequence
+                ],
+            }
     return None
 
 
@@ -770,6 +867,23 @@ def _below_observed(actual: int | float, label: str, expected: list[int]) -> str
     return f"{actual} {label}, below the observed {expected[0]}–{expected[1]} range"
 
 
+def _state_misses(observed: dict[str, Any], expected: dict[str, Any]) -> list[str]:
+    misses = []
+    if observed["workers"] < expected["workers"][0]:
+        misses.append(_below_observed(observed["workers"], "workers", expected["workers"]))
+    if observed["supply"] < expected["supply"][0]:
+        misses.append(_below_observed(observed["supply"], "supply", expected["supply"]))
+    for state_key, label_suffix in (("completed", "completed"), ("in_progress", "in progress")):
+        for name, expected_range in expected.get(state_key, {}).items():
+            actual = observed[state_key].get(name, 0)
+            if expected_range[0] > 0 and actual < expected_range[0]:
+                misses.append(_below_observed(actual, f"{name} {label_suffix}", expected_range))
+    for upgrade in expected.get("upgrades", []):
+        if upgrade not in observed["upgrades"]:
+            misses.append(f"{upgrade} not completed")
+    return misses
+
+
 def coach_player_replay(
     family: dict[str, Any],
     player_record: dict[str, Any],
@@ -780,10 +894,19 @@ def coach_player_replay(
     """Compare one Player execution with a selected family and diagnose one cause."""
 
     automatic = _adaptation_point(player_record, family)
+    adaptation_candidates = _adaptation_candidates(player_record, family)
     if adaptation_override == "dismiss":
         adaptation = None
     elif isinstance(adaptation_override, int):
-        adaptation = {"loop": adaptation_override, "time": _format_time(adaptation_override), "confidence": "player", "reasons": ["Player-selected cutoff"]}
+        selected_event = next(
+            (item for item in adaptation_candidates if item["loop"] == adaptation_override), None
+        )
+        if selected_event is None:
+            raise ValueError("adaptation cutoff must be an observed event")
+        adaptation = {
+            "loop": selected_event["loop"], "time": selected_event["time"],
+            "confidence": "player", "reasons": [selected_event["label"]],
+        }
     else:
         adaptation = automatic
     cutoff = adaptation["loop"] if adaptation else None
@@ -825,19 +948,7 @@ def coach_player_replay(
             status, misses = "not_reliable", []
         else:
             observed_state = _state_at(_execution(player_record), benchmark["loop"])
-            misses = []
-            if observed_state["workers"] < benchmark["workers"][0]:
-                misses.append(_below_observed(
-                    observed_state["workers"], "workers", benchmark["workers"]
-                ))
-            if observed_state["supply"] < benchmark["supply"][0]:
-                misses.append(_below_observed(
-                    observed_state["supply"], "supply", benchmark["supply"]
-                ))
-            for name, expected in benchmark.get("completed", {}).items():
-                actual = observed_state["completed"].get(name, 0)
-                if expected[0] > 0 and actual < expected[0]:
-                    misses.append(_below_observed(actual, name, expected))
+            misses = _state_misses(observed_state, benchmark)
             status = "fail" if misses else "pass"
         benchmark_results.append(
             {
@@ -847,8 +958,42 @@ def coach_player_replay(
             }
         )
 
+    milestone_benchmark_results = []
+    for benchmark in family.get("milestone_benchmarks", []):
+        observed_action = _nth(
+            player_record, benchmark["action_name"], benchmark["ordinal"]
+        )
+        observed_loop = observed_action["loop"] if observed_action else None
+        comparison_loop = observed_loop
+        if comparison_loop is None:
+            benchmark_loop = benchmark.get("loop") or [0, 0]
+            comparison_loop = benchmark_loop[0] if isinstance(benchmark_loop, list) else benchmark_loop
+        if cutoff is not None and comparison_loop >= cutoff:
+            status, misses, observed_state = "not_reliable", [], None
+        elif observed_loop is None:
+            status, misses, observed_state = "fail", ["milestone action is missing"], None
+        else:
+            observed_state = _state_at(_execution(player_record), observed_loop)
+            misses = _state_misses(observed_state, benchmark)
+            status = "fail" if misses else "pass"
+        milestone_benchmark_results.append({
+            "label": benchmark["name"], "action_name": benchmark["action_name"],
+            "ordinal": benchmark["ordinal"], "loop": observed_loop, "status": status,
+            "misses": misses, "expected": benchmark, "observed": observed_state,
+        })
+
     failed = [item for item in action_results if item["status"] == "fail"]
-    edges: dict[str, list[str]] = defaultdict(list)
+    edges: dict[str, dict[str, str]] = defaultdict(dict)
+    producers = {
+        "Barracks": {"Marine", "Reaper", "Marauder"},
+        "Factory": {"Hellion", "WidowMine", "Cyclone", "SiegeTank", "Thor"},
+        "Starport": {"Medivac", "Viking", "Raven", "Banshee", "Liberator"},
+    }
+    gas_dependent = {
+        "Factory", "Starport", "BarracksTechLab", "FactoryTechLab", "StarportTechLab",
+        "Marauder", "Cyclone", "SiegeTank", "Thor", "Medivac", "Viking", "Raven",
+        "Banshee", "Liberator", *UPGRADES,
+    }
     for parent in failed:
         for child in failed:
             if child is parent:
@@ -859,11 +1004,32 @@ def coach_player_replay(
                 continue
             requirement = child["expected"].get("requires")
             if requirement == parent["action"]:
-                edges[parent["id"]].append(child["id"])
+                if child["action"] in producers.get(parent["action"], set()):
+                    reason = f"{parent['action']} provided the production capability for {child['action']}"
+                else:
+                    reason = f"{parent['action']} is a strict prerequisite for {child['action']}"
+                edges[parent["id"]][child["id"]] = reason
+            if parent["action"] == "Refinery" and child["action"] in gas_dependent:
+                edges[parent["id"]].setdefault(
+                    child["id"], f"Refinery timing constrained the gas economy for {child['action']}"
+                )
+            if parent["action"] == "SupplyDepot":
+                expected_parent_loop = parent["expected"]["loop"]
+                was_capped = any(
+                    expected_parent_loop <= sample.get("loop", 0) <= child_loop
+                    and sample.get("food_used") is not None
+                    and sample.get("food_made") is not None
+                    and sample["food_used"] >= sample["food_made"]
+                    for sample in _execution(player_record).get("stats", [])
+                )
+                if was_capped:
+                    edges[parent["id"]].setdefault(
+                        child["id"], f"the observed supply cap delayed {child['action']}"
+                    )
 
     def descendants(item_id: str) -> list[str]:
         result: list[str] = []
-        for child_id in edges.get(item_id, []):
+        for child_id in edges.get(item_id, {}):
             if child_id not in result:
                 result.append(child_id)
                 result.extend(identifier for identifier in descendants(child_id) if identifier not in result)
@@ -892,7 +1058,16 @@ def coach_player_replay(
         for symptom in chain[1:]:
             symptom["role"] = "symptom"
         effects = benchmark_effects[selected["id"]]
-        causal_chain = [{"action": item["action"], "reason": item["reason"]} for item in chain]
+        causal_chain = [{"action": chain[0]["action"], "reason": chain[0]["reason"]}]
+        for item in chain[1:]:
+            parent = next(
+                (candidate for candidate in chain if item["id"] in edges.get(candidate["id"], {})),
+                None,
+            )
+            causal_chain.append({
+                "action": item["action"],
+                "reason": edges[parent["id"]][item["id"]] if parent else item["reason"],
+            })
         causal_chain.extend(
             {"action": f"{item['label']} benchmark", "reason": "; ".join(item["misses"])}
             for item in effects
@@ -914,7 +1089,16 @@ def coach_player_replay(
             "loop": (selected.get("observed") or selected["expected"])["loop"],
             "time": _format_time((selected.get("observed") or selected["expected"])["loop"]),
             "supply": (selected.get("observed") or selected["expected"]).get("supply"),
-            "confidence": "high" if descendants(selected["id"]) and not alternatives else "medium",
+            "confidence": (
+                "high"
+                if descendants(selected["id"])
+                and not alternatives
+                and not any(
+                    "gas economy" in reason
+                    for reason in edges.get(selected["id"], {}).values()
+                )
+                else "medium"
+            ),
             "reason": selected["reason"],
             "causal_chain": causal_chain,
             "alternatives": alternatives,
@@ -924,7 +1108,9 @@ def coach_player_replay(
         "difficulty": difficulty,
         "automatic_adaptation_point": automatic,
         "adaptation_point": adaptation,
+        "adaptation_candidates": adaptation_candidates,
         "action_results": action_results,
         "benchmark_results": benchmark_results,
+        "milestone_benchmark_results": milestone_benchmark_results,
         "diagnosis": diagnosis,
     }

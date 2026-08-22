@@ -246,3 +246,33 @@ def test_reference_rebuild_consumes_terran_executions_not_whole_replays(
     assert families[0]["member_count"] == 1
     assert families[0]["members"][0]["player"]["name"] == "Alpha"
     assert families[0]["members"][0]["execution_id"].endswith(":1")
+
+
+def test_partition_rebuild_atomically_preserves_unaffected_families(tmp_path: Path) -> None:
+    library = ReplayLibrary(tmp_path / "data", parser=lambda _path: {})
+    tvz = {
+        "key": "tvz-old", "name": "TvZ old", "matchup": "TvZ", "patch": "5.0.16",
+        "confidence": "provisional", "member_count": 1,
+    }
+    tvp = {
+        "key": "tvp-stays", "name": "TvP stays", "matchup": "TvP", "patch": "5.0.16",
+        "confidence": "provisional", "member_count": 1,
+    }
+    library.replace_families([tvz, tvp], analysis_version=1)
+    replacement = {**tvz, "key": "tvz-new", "name": "TvZ new"}
+
+    library.replace_family_partitions(
+        [replacement], partitions={("TvZ", "5.0.16")}, analysis_version=2
+    )
+
+    assert {family["key"] for family in library.list_families()} == {"tvz-new", "tvp-stays"}
+
+    try:
+        library.replace_family_partitions(
+            [tvp], partitions={("TvZ", "5.0.16")}, analysis_version=3
+        )
+    except ValueError as error:
+        assert "requested partitions" in str(error)
+    else:
+        raise AssertionError("a mismatched family must not be published")
+    assert {family["key"] for family in library.list_families()} == {"tvz-new", "tvp-stays"}

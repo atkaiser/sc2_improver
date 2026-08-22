@@ -10,9 +10,10 @@ import hashlib
 import json
 import shutil
 import sqlite3
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 from .replay_adapter import EXTRACTION_SCHEMA_VERSION, extract_replay
 
@@ -29,6 +30,7 @@ class ImportResult:
 class RefreshResult:
     refreshed: int = 0
     failed: int = 0
+    partitions: frozenset[tuple[str, str]] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -72,10 +74,15 @@ class ReplayLibrary:
         self.replays_dir.mkdir(parents=True, exist_ok=True)
         self._initialize()
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(self.database_path)
         connection.row_factory = sqlite3.Row
-        return connection
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
 
     def _initialize(self) -> None:
         with self._connect() as connection:
@@ -316,10 +323,14 @@ class ReplayLibrary:
     def reextract_outdated(self) -> RefreshResult:
         """Reparse old managed records in place without duplicating replay bytes."""
         refreshed = failed = 0
+        partitions: set[tuple[str, str]] = set()
         for replay in self.list_replays():
             version = replay.record.get("extraction_schema_version", 0)
             if version >= EXTRACTION_SCHEMA_VERSION:
                 continue
+            old_metadata = replay.record.get("metadata") or {}
+            if replay.kind == "reference" and old_metadata.get("matchup") and old_metadata.get("release"):
+                partitions.add((old_metadata["matchup"], old_metadata["release"]))
             record = self.parser(replay.managed_path)
             record["content_sha256"] = replay.content_sha256
             record["source_name"] = replay.source_name
@@ -329,6 +340,8 @@ class ReplayLibrary:
                 )
             status = record.get("status", "failed")
             metadata = record.get("metadata") or {}
+            if replay.kind == "reference" and metadata.get("matchup") and metadata.get("release"):
+                partitions.add((metadata["matchup"], metadata["release"]))
             failure = record.get("failure") or {}
             terran_ids = [
                 execution["execution_id"] for execution in record.get("executions", [])
@@ -350,7 +363,9 @@ class ReplayLibrary:
                 )
             refreshed += 1
             failed += status != "success"
-        return RefreshResult(refreshed=refreshed, failed=failed)
+        return RefreshResult(
+            refreshed=refreshed, failed=failed, partitions=frozenset(partitions)
+        )
 
     def replace_families(self, families: list[dict], *, analysis_version: int) -> None:
         """Atomically publish one successful generation of derived results."""
@@ -365,6 +380,37 @@ class ReplayLibrary:
                     (
                         family["key"], family["name"], family["matchup"], family["patch"],
                         family["confidence"], family["member_count"], json.dumps(family), analysis_version,
+                    )
+                    for family in families
+                ],
+            )
+
+    def replace_family_partitions(
+        self,
+        families: list[dict],
+        *,
+        partitions: set[tuple[str, str]],
+        analysis_version: int,
+    ) -> None:
+        """Atomically replace only the requested Matchup/patch results."""
+        requested = set(partitions)
+        if any((family["matchup"], family["patch"]) not in requested for family in families):
+            raise ValueError("all families must belong to the requested partitions")
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.executemany(
+                "DELETE FROM build_families WHERE matchup = ? AND patch = ?",
+                sorted(requested),
+            )
+            connection.executemany(
+                """INSERT INTO build_families
+                (family_key, name, matchup, patch, confidence, member_count, family_json, analysis_version)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                [
+                    (
+                        family["key"], family["name"], family["matchup"], family["patch"],
+                        family["confidence"], family["member_count"], json.dumps(family),
+                        analysis_version,
                     )
                     for family in families
                 ],

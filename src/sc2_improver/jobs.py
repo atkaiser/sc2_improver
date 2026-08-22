@@ -42,6 +42,7 @@ class ImportJobRunner:
 
     def _run(self, job_id: int, candidates: list[Path], kind: str) -> None:
         imported = duplicates = failed = 0
+        affected_partitions: set[tuple[str, str]] = set()
         try:
             self.library.update_job(job_id, status="running", message="Parsing replay files")
             for index, candidate in enumerate(candidates, 1):
@@ -49,6 +50,12 @@ class ImportJobRunner:
                 imported += result.imported
                 duplicates += result.duplicates
                 failed += result.failed
+                if kind == "reference":
+                    for content_hash in result.content_sha256:
+                        replay = self.library.get_replay(content_hash)
+                        metadata = replay.record.get("metadata", {}) if replay else {}
+                        if replay and replay.status == "success" and metadata.get("matchup") and metadata.get("release"):
+                            affected_partitions.add((metadata["matchup"], metadata["release"]))
                 self.library.update_job(
                     job_id, progress=index,
                     message=f"Parsed {index}/{len(candidates)} · {candidate.name}",
@@ -56,9 +63,12 @@ class ImportJobRunner:
             self.library.update_job(job_id, message="Refreshing outdated replay analysis")
             refresh = self.library.reextract_outdated()
             failed += refresh.failed
-            if kind == "reference":
+            affected_partitions.update(refresh.partitions)
+            if affected_partitions:
                 self.library.update_job(job_id, message="Discovering Build Families")
-                rebuild_reference_analysis(self.library)
+                rebuild_reference_analysis(
+                    self.library, partitions=affected_partitions
+                )
             self.library.update_job(
                 job_id, status="completed",
                 message=(

@@ -53,6 +53,55 @@ def test_benchmark_single_values_do_not_render_as_ranges(tmp_path: Path) -> None
     assert b"58\xe2\x80\x9360 supply" in response.content
 
 
+def test_family_and_review_show_complete_clock_and_milestone_evidence(tmp_path: Path) -> None:
+    data_root = tmp_path / "data"
+    configure_django(data_root, migrate=True)
+    store = ReplayLibrary(data_root, parser=lambda _path: {})
+    expected = {
+        "workers": [20, 22], "supply": [30, 32],
+        "completed": {"Barracks": [1, 1]},
+        "in_progress": {"Factory": [1, 1]},
+        "upgrades": ["Stimpack"],
+    }
+    family = {
+        "key": "evidence", "name": "Evidence family", "matchup": "TvT",
+        "patch": "5.0.16", "confidence": "provisional", "member_count": 1,
+        "members": [], "plan": [], "horizon_time": "7:30", "plain_text": "",
+        "signature": {"opening": "Test", "transition": "Test", "third_base": "Test", "first_air": "Test"},
+        "clock_benchmarks": [{"label": "5:00", "loop": 6720, **expected}],
+        "milestone_benchmarks": [{
+            "name": "Factory starts", "action_name": "Factory", "ordinal": 1,
+            "time": ["2:35", "2:45"], "supply": [20, 21], **expected,
+        }],
+    }
+    store.replace_families([family], analysis_version=2)
+    analysis_id = store.save_analysis("replay", "replay:1", family["key"], "normal", {
+        "diagnosis": None, "adaptation_point": None, "adaptation_candidates": [],
+        "action_results": [],
+        "benchmark_results": [{
+            "label": "5:00", "status": "pass", "misses": [], "expected": expected,
+            "observed": {"workers": 21, "supply": 31, "completed": {"Barracks": 1},
+                         "in_progress": {"Factory": 1}, "upgrades": ["Stimpack"]},
+        }],
+        "milestone_benchmark_results": [{
+            "label": "Factory starts", "status": "pass", "misses": [], "expected": expected,
+            "observed": {"workers": 21, "supply": 31, "completed": {"Barracks": 1},
+                         "in_progress": {"Factory": 1}, "upgrades": ["Stimpack"]},
+        }],
+    })
+
+    detail = Client().get("/families/evidence/")
+    review = Client().get(f"/review/{analysis_id}/")
+
+    for response in (detail, review):
+        assert response.status_code == 200
+        assert b"Barracks" in response.content
+        assert b"Factory" in response.content
+        assert b"Stimpack" in response.content
+    assert b"Milestone Benchmarks" in detail.content
+    assert b"Observed: 21 SCVs" in review.content
+
+
 def test_practice_flow_requires_explicit_player_selection_for_tvt(tmp_path: Path) -> None:
     data_root = tmp_path / "data"
     configure_django(data_root, migrate=True)

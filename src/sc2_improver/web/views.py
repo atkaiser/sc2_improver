@@ -63,7 +63,8 @@ def correct_family(request: HttpRequest, key: str) -> HttpResponse:
     if request.method != "POST":
         raise Http404
     store = _library()
-    if not store.get_family(key):
+    family = store.get_family(key)
+    if not family:
         raise Http404
     kind = request.POST.get("kind")
     if kind == "rename":
@@ -78,7 +79,9 @@ def correct_family(request: HttpRequest, key: str) -> HttpResponse:
     else:
         raise Http404
     store.save_correction(kind, key, payload)
-    rebuild_reference_analysis(store)
+    rebuild_reference_analysis(
+        store, partitions={(family["matchup"], family["patch"])}
+    )
     return redirect("families")
 
 
@@ -153,11 +156,16 @@ def review(request: HttpRequest, analysis_id: int) -> HttpResponse:
         if value == "dismiss":
             override = "dismiss"
         elif value == "move":
-            minutes, seconds = request.POST.get("time", "0:00").split(":", 1)
-            override = round((int(minutes) * 60 + int(seconds)) * 22.4)
-        result = coach_player_replay(
-            family, execution.record, difficulty=analysis["difficulty"], adaptation_override=override
-        )
+            try:
+                override = int(request.POST.get("event_loop", ""))
+            except ValueError:
+                return HttpResponse("Choose an observed event", status=400)
+        try:
+            result = coach_player_replay(
+                family, execution.record, difficulty=analysis["difficulty"], adaptation_override=override
+            )
+        except ValueError as error:
+            return HttpResponse(str(error), status=400)
         store.update_analysis(analysis_id, result)
         analysis = store.get_analysis(analysis_id)
     return render(request, "review.html", {"analysis": analysis, "result": analysis["result"], "family": family})

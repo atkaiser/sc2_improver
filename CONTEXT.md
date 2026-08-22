@@ -16,6 +16,10 @@ A StarCraft II replay containing a professional player's execution that may be u
 
 A Player-supplied set of Pro Replays from which the tool discovers and summarizes Build Families.
 
+## Replay Library
+
+The Player's durable, managed set of imported replay files and their current structured analysis. Replay files remain immutable ordinary files beneath one self-contained data root; generated results and useful failure records live in the accompanying SQLite database.
+
 ## Build Family
 
 A group of strategically equivalent professional executions for one Matchup. A family includes the intended strategic transition, not merely a shared opening. Members may differ in harmless reactions and ordering details while sharing that commitment. Executions from different Matchups never belong to the same family.
@@ -73,6 +77,10 @@ Tolerance evaluation reports whether actions pass and may identify the first obs
 ## Cluster
 
 A tool-proposed grouping of Build Executions that is presented as a candidate Build Family. Clustering and initial naming are automatic; the Player may optionally rename, merge, or split the result.
+
+## Player Correction
+
+The Player's explicit intent to rename, merge, or split generated Build Families. A correction persists separately from generated analysis and is reapplied during compatible rebuilds. If it no longer maps cleanly, the tool flags it for review instead of discarding it or forcing a bad family.
 
 ## Diagnostic Confidence
 

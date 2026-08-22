@@ -13,20 +13,40 @@ ANALYSIS_VERSION = 2
 
 
 def rebuild_reference_analysis(
-    library: ReplayLibrary, *, discovered: list[dict] | None = None
+    library: ReplayLibrary,
+    *,
+    discovered: list[dict] | None = None,
+    partitions: set[tuple[str, str]] | None = None,
 ) -> list[dict]:
     """Build current results, then reapply compatible Player intent."""
     prederived = discovered is not None and all("plan" in family for family in discovered)
     if discovered is None:
         records = [execution.record for execution in library.list_executions(kind="reference")]
+        if partitions is not None:
+            records = [
+                record for record in records
+                if (
+                    record.get("metadata", {}).get("matchup"),
+                    record.get("metadata", {}).get("release"),
+                ) in partitions
+            ]
         families = discover_build_families(records)
     else:
         families = deepcopy(discovered)
 
     by_key = {family["key"]: family for family in families}
+    prior_partition_keys = {
+        family["key"] for family in library.list_families()
+        if partitions is not None and (family["matchup"], family["patch"]) in partitions
+    }
     pending_renames: list[tuple[dict, dict]] = []
     for correction in library.list_corrections():
         target = by_key.get(correction["target_key"])
+        if (
+            partitions is not None and target is None
+            and correction["target_key"] not in prior_partition_keys
+        ):
+            continue
         payload = correction["payload"]
         if correction["kind"] == "rename" and target and payload.get("name", "").strip():
             pending_renames.append((correction, target))
@@ -90,7 +110,12 @@ def rebuild_reference_analysis(
     for correction, _old_target in pending_renames:
         if target := by_key.get(correction["target_key"]):
             target["name"] = correction["payload"]["name"].strip()
-    library.replace_families(families, analysis_version=ANALYSIS_VERSION)
+    if partitions is None:
+        library.replace_families(families, analysis_version=ANALYSIS_VERSION)
+    else:
+        library.replace_family_partitions(
+            families, partitions=partitions, analysis_version=ANALYSIS_VERSION
+        )
     return families
 
 

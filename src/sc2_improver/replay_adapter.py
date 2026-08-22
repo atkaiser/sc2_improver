@@ -8,13 +8,18 @@ from __future__ import annotations
 
 import hashlib
 import importlib.metadata
-from collections import Counter
 from pathlib import Path
 from time import perf_counter
 from typing import Any, Iterable
 
 import sc2reader
 from spawningtool.parser import parse_replay
+
+from .replay_state import (
+    canonical_unit_name as _canonical_unit_name,
+    is_countable_unit as _is_countable_unit,
+    project_replay_state,
+)
 
 
 EXTRACTION_SCHEMA_VERSION = 2
@@ -28,21 +33,6 @@ LIFECYCLE_TYPES = {
     "UnitDiedEvent",
 }
 COMMAND_SUFFIX = "CommandEvent"
-UNIT_TYPE_ALIASES = {
-    "BarracksFlying": "Barracks",
-    "CommandCenterFlying": "CommandCenter",
-    "FactoryFlying": "Factory",
-    "LiberatorAG": "Liberator",
-    "OrbitalCommandFlying": "OrbitalCommand",
-    "SiegeTankSieged": "SiegeTank",
-    "StarportFlying": "Starport",
-    "SupplyDepotLowered": "SupplyDepot",
-    "VikingAssault": "Viking",
-    "VikingFighter": "Viking",
-    "WidowMineBurrowed": "WidowMine",
-}
-NON_COUNTABLE_UNIT_PREFIXES = ("Beacon",)
-NON_COUNTABLE_UNIT_TYPES = {"KD8Charge", "MULE"}
 COSMETIC_UPGRADE_PREFIXES = ("Reward", "Spray")
 
 
@@ -92,18 +82,6 @@ def _unit_name(event: Any) -> str | None:
     unit = getattr(event, "unit", None)
     name = getattr(unit, "name", None)
     return str(name) if name else None
-
-
-def _canonical_unit_name(name: str | None) -> str | None:
-    return UNIT_TYPE_ALIASES.get(name, name) if name else None
-
-
-def _is_countable_unit(name: str | None) -> bool:
-    return bool(
-        name
-        and name not in NON_COUNTABLE_UNIT_TYPES
-        and not name.startswith(NON_COUNTABLE_UNIT_PREFIXES)
-    )
 
 
 def _normalize_players(replay: Any) -> list[dict[str, Any]]:
@@ -287,44 +265,14 @@ def _state_at_loop(
     upgrades: list[dict[str, Any]],
     checkpoint: int,
 ) -> dict[str, Any]:
-    units: dict[int, dict[str, Any]] = {}
-    for event in lifecycle:
-        if event["loop"] > checkpoint or event["unit_id"] is None:
-            continue
-        unit_id = event["unit_id"]
-        kind = event["kind"]
-        if kind in {"UnitBornEvent", "UnitInitEvent"}:
-            units[unit_id] = {
-                "type": event["unit_type"],
-                "alive": True,
-                "complete": kind == "UnitBornEvent",
-            }
-        elif unit_id in units and kind == "UnitDoneEvent":
-            units[unit_id]["complete"] = True
-            units[unit_id]["type"] = event["unit_type"] or units[unit_id]["type"]
-        elif unit_id in units and kind == "UnitTypeChangeEvent":
-            units[unit_id]["type"] = event["unit_type"] or units[unit_id]["type"]
-        elif unit_id in units and kind == "UnitDiedEvent":
-            units[unit_id]["alive"] = False
-
-    completed = Counter(
-        unit["type"]
-        for unit in units.values()
-        if unit["alive"] and unit["complete"] and _is_countable_unit(unit["type"])
-    )
-    in_progress = Counter(
-        unit["type"]
-        for unit in units.values()
-        if unit["alive"] and not unit["complete"] and _is_countable_unit(unit["type"])
-    )
-    latest_stats = next((sample for sample in reversed(stats) if sample["loop"] <= checkpoint), None)
+    state = project_replay_state(lifecycle, stats, upgrades, checkpoint)
     return {
         "loop": checkpoint,
         "display_time": _display_time(checkpoint),
-        "completed_units": dict(sorted(completed.items())),
-        "in_progress_units": dict(sorted(in_progress.items())),
-        "stats": latest_stats,
-        "completed_upgrades": [item["name"] for item in upgrades if item["loop"] <= checkpoint],
+        "completed_units": state["completed"],
+        "in_progress_units": state["in_progress"],
+        "stats": state["stats"],
+        "completed_upgrades": state["upgrades"],
     }
 
 
