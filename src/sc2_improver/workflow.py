@@ -9,7 +9,7 @@ from .analysis import analyze_reference_collection, derive_family, discover_buil
 from .library import ReplayLibrary
 
 
-ANALYSIS_VERSION = 1
+ANALYSIS_VERSION = 2
 
 
 def rebuild_reference_analysis(

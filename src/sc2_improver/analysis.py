@@ -31,6 +31,12 @@ STRUCTURES = {
     "StarportReactor", "StarportTechLab",
 }
 REACTIONS = {"Bunker", "MissileTurret", "SensorTower"}
+SUPPORTED_MATCHUPS = {"TvZ", "TvP", "TvT"}
+PROFILE_REACTIONS = {
+    "TvZ": ("Bunker", "MissileTurret"),
+    "TvP": ("Bunker", "MissileTurret", "SensorTower"),
+    "TvT": ("Bunker", "MissileTurret", "SensorTower"),
+}
 UNIT_LIMITS = {
     "Marine": 1, "Marauder": 1, "Reaper": 1, "Hellion": 6, "Cyclone": 4,
     "Banshee": 2, "Liberator": 2, "Viking": 2, "WidowMine": 4,
@@ -66,7 +72,7 @@ def _execution(record: dict[str, Any]) -> dict[str, Any]:
     return execution
 
 
-def _opening(actions: list[dict[str, Any]]) -> str:
+def _tvz_opening(actions: list[dict[str, Any]]) -> str:
     barracks = _occurrences(actions, "Barracks")
     command_centers = _occurrences(actions, "CommandCenter")
     first_cc = command_centers[0]["loop"] if command_centers else float("inf")
@@ -81,7 +87,7 @@ def _opening(actions: list[dict[str, Any]]) -> str:
     return "One Base"
 
 
-def _transition(actions: list[dict[str, Any]]) -> str:
+def _tvz_transition(actions: list[dict[str, Any]]) -> str:
     names = [_action_name(action.get("name")) for action in actions]
     barracks_count = names.count("Barracks")
     if "Cyclone" in names and (names.count("Cyclone") >= 2 or names.count("Factory") >= 2):
@@ -119,9 +125,188 @@ def _first_air(actions: list[dict[str, Any]]) -> str:
     return f"{first} first"
 
 
-def _signature(record: dict[str, Any]) -> tuple[str, str, str, str]:
+def _loop(actions: list[dict[str, Any]], name: str, ordinal: int = 1) -> float:
+    occurrences = _occurrences(actions, name)
+    return occurrences[ordinal - 1]["loop"] if len(occurrences) >= ordinal else float("inf")
+
+
+def _count(actions: list[dict[str, Any]], name: str) -> int:
+    return len(_occurrences(actions, name))
+
+
+def _seconds(loop: float) -> float:
+    return loop / LOOPS_PER_SECOND
+
+
+def _first_of(actions: list[dict[str, Any]], names: Iterable[str], fallback: str) -> str:
+    options = sorted(((_loop(actions, name), name) for name in names))
+    return options[0][1] if options and options[0][0] < float("inf") else fallback
+
+
+def _tvp_opening(actions: list[dict[str, Any]]) -> str:
+    cc, barracks = _loop(actions, "CommandCenter"), _loop(actions, "Barracks")
+    factory, second_barracks = _loop(actions, "Factory"), _loop(actions, "Barracks", 2)
+    if cc < barracks:
+        return "CC First"
+    if second_barracks < cc:
+        return "2 Rax"
+    if factory < cc:
+        return "1-1-1 Before Expand"
+    if _loop(actions, "Reaper") < cc + 900:
+        return "Reaper Expand"
+    return "Marine Expand"
+
+
+def _tvp_factory_support(actions: list[dict[str, Any]]) -> str:
+    return _first_of(actions, ("WidowMine", "SiegeTank", "Cyclone"), "No Factory support observed")
+
+
+def _first_air_name(actions: list[dict[str, Any]], fallback: str = "No air observed") -> str:
+    return _first_of(actions, ("Raven", "Medivac", "Viking", "Liberator", "Banshee"), fallback)
+
+
+def _tvp_third_posture(actions: list[dict[str, Any]]) -> str:
+    return "Fast 3CC" if _seconds(_loop(actions, "CommandCenter", 2)) <= 315 else "Two-base first"
+
+
+def _tvp_package(actions: list[dict[str, Any]]) -> str:
+    support = _tvp_factory_support(actions)
+    air = _first_air_name(actions)
+    factory, second_barracks = _loop(actions, "Factory"), _loop(actions, "Barracks", 2)
+    starport = _loop(actions, "Starport")
+    if second_barracks < factory and _seconds(factory) > 225:
+        return f"{_tvp_third_posture(actions)} 3 Rax Bio"
+    if starport == float("inf"):
+        return f"{support} pressure (air unrevealed)"
+    if air == "Medivac" and support == "WidowMine" and _seconds(_loop(actions, "Medivac")) <= 285:
+        return "Widow Mine Drop into Bio"
+    if air == "Raven":
+        return f"Raven {DISPLAY_NAMES.get(support, support)} Push"
+    if air == "Banshee":
+        return f"Banshee {DISPLAY_NAMES.get(support, support)} Pressure"
+    if air == "Viking":
+        return f"Viking {DISPLAY_NAMES.get(support, support)} Pressure"
+    if air == "Medivac":
+        return f"{DISPLAY_NAMES.get(support, support)} Medivac Pressure"
+    return f"{DISPLAY_NAMES.get(support, support)} Tech Pressure"
+
+
+def _tvt_opening(actions: list[dict[str, Any]]) -> str:
+    barracks, gas = _loop(actions, "Barracks"), _loop(actions, "Refinery")
+    cc, factory = _loop(actions, "CommandCenter"), _loop(actions, "Factory")
+    second_barracks, second_gas = _loop(actions, "Barracks", 2), _loop(actions, "Refinery", 2)
+    if cc < barracks:
+        return "CC First"
+    if second_barracks < cc:
+        return "2 Rax Before Expand"
+    if factory < cc:
+        return "Factory Before Expand"
+    if gas < barracks and second_gas < cc:
+        return "Gas First 2 Gas Expand"
+    if gas < barracks:
+        return "Gas First Expand"
+    if _loop(actions, "Reaper") < cc + 900:
+        return "Reaper Expand"
+    return "Marine Expand"
+
+
+def _tvt_factory_commitment(actions: list[dict[str, Any]]) -> str:
+    first = _first_of(actions, ("Cyclone", "SiegeTank"), "Factory unit unrevealed")
+    return "Hellion" if first == "Factory unit unrevealed" and _count(actions, "Hellion") else first
+
+
+def _tvt_air_control(actions: list[dict[str, Any]]) -> str:
+    return _first_air_name(actions, "Air unrevealed")
+
+
+def _tvt_expansion(actions: list[dict[str, Any]]) -> str:
+    seconds = _seconds(_loop(actions, "CommandCenter", 2))
+    if seconds <= 240:
+        return "Fast 3CC"
+    if seconds <= 390:
+        return "Standard 3CC"
+    return "Two-base first"
+
+
+def _tvt_transition(actions: list[dict[str, Any]]) -> str:
+    bio = bool(_count(actions, "Stimpack") or _count(actions, "Barracks") >= 3 or _count(actions, "Medivac") >= 2)
+    mech = bool(_count(actions, "Factory") >= 3 or (_count(actions, "Armory") and _count(actions, "Cyclone") >= 3))
+    if mech and not bio:
+        return "Mech"
+    if bio and _count(actions, "SiegeTank"):
+        return "Bio–Tank"
+    if bio and _count(actions, "Cyclone"):
+        return "Bio–Cyclone"
+    return "Bio" if bio else "Follow-up unrevealed"
+
+
+def _tvt_package(actions: list[dict[str, Any]]) -> str:
+    factory, air = _tvt_factory_commitment(actions), _tvt_air_control(actions)
+    shown_factory = DISPLAY_NAMES.get(factory, factory)
+    if factory == "SiegeTank" and air == "Raven":
+        return "Raven Tank Push"
+    if factory == "SiegeTank" and air == "Viking":
+        return "Viking Tank Control"
+    if factory == "Cyclone" and air == "Raven":
+        return "Raven Cyclone Pressure"
+    if factory == "Cyclone" and air == "Viking":
+        return "Viking Cyclone Control"
+    if air == "Banshee":
+        return f"Banshee {shown_factory} Pressure"
+    if air == "Medivac":
+        return f"{shown_factory} Medivac Pressure"
+    if air == "Air unrevealed":
+        return f"{shown_factory} Pressure (air unrevealed)"
+    return f"{air} {shown_factory} Pressure"
+
+
+def _signature(record: dict[str, Any]) -> tuple[tuple[str, ...], dict[str, Any]]:
+    matchup = record.get("metadata", {}).get("matchup")
     actions = _execution(record)["actions"]
-    return _opening(actions), _transition(actions), _third_base_band(actions), _first_air(actions)
+    if matchup == "TvZ":
+        opening = _tvz_opening(actions)
+        transition = _tvz_transition(actions)
+        third = _third_base_band(actions)
+        first_air = _first_air(actions)
+        parts = (opening, transition, third, first_air)
+        return parts, {
+            "opening": opening, "transition": transition, "third_base": third,
+            "first_air": first_air,
+        }
+    if matchup == "TvP":
+        opening, package = _tvp_opening(actions), _tvp_package(actions)
+        third, air, support = _tvp_third_posture(actions), _first_air_name(actions), _tvp_factory_support(actions)
+        parts = [opening, package]
+        if "3 Rax" not in package and third == "Fast 3CC":
+            parts.append(third)
+        return tuple(parts), {
+            "opening": opening, "package": package, "transition": package,
+            "third_base": third, "first_air": f"{air} first",
+            "factory_support": support,
+        }
+    if matchup == "TvT":
+        opening, package = _tvt_opening(actions), _tvt_package(actions)
+        expansion, follow_up = _tvt_expansion(actions), _tvt_transition(actions)
+        air, factory = _tvt_air_control(actions), _tvt_factory_commitment(actions)
+        parts = [opening, package]
+        if follow_up == "Mech":
+            parts.append("Mech follow-up")
+        if expansion == "Fast 3CC" and "Push" not in package:
+            parts.append(expansion)
+        return tuple(parts), {
+            "opening": opening, "package": package, "transition": follow_up,
+            "third_base": expansion, "first_air": f"{air} first",
+            "factory_support": factory,
+        }
+    raise ValueError(f"unsupported Matchup: {matchup}")
+
+
+def _confidence(member_count: int, name: str) -> str:
+    if member_count == 1:
+        return "provisional"
+    if "unrevealed" in name.casefold() or "No " in name:
+        return "low"
+    return "developing" if member_count < 5 else "established"
 
 
 def discover_build_families(records: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -131,36 +316,36 @@ def discover_build_families(records: Iterable[dict[str, Any]]) -> list[dict[str,
     compatible so Django, tests, and later batch tools share this seam.
     """
 
-    grouped: defaultdict[tuple[str, str, tuple[str, str, str, str]], list[dict[str, Any]]]
+    grouped: defaultdict[tuple[str, str, tuple[str, ...]], list[dict[str, Any]]]
     grouped = defaultdict(list)
+    signatures: dict[tuple[str, str, tuple[str, ...]], dict[str, Any]] = {}
     for record in records:
         if record.get("status") != "success":
             continue
         metadata = record.get("metadata", {})
         matchup = metadata.get("matchup")
         patch = metadata.get("release")
-        if matchup != "TvZ" or not patch:
+        if matchup not in SUPPORTED_MATCHUPS or not patch:
             continue
-        grouped[(matchup, patch, _signature(record))].append(record)
+        identity, signature = _signature(record)
+        key = (matchup, patch, identity)
+        grouped[key].append(record)
+        signatures[key] = signature
 
     families = []
     for (matchup, patch, signature), members in grouped.items():
         raw_key = "|".join((matchup, patch, *signature))
         count = len(members)
+        name = " · ".join(signature)
         families.append(
             {
                 "key": hashlib.sha256(raw_key.encode()).hexdigest()[:16],
                 "matchup": matchup,
                 "patch": patch,
-                "signature": {
-                    "opening": signature[0],
-                    "transition": signature[1],
-                    "third_base": signature[2],
-                    "first_air": signature[3],
-                },
-                "name": " · ".join(signature),
+                "signature": signatures[(matchup, patch, signature)],
+                "name": name,
                 "member_count": count,
-                "confidence": "provisional" if count == 1 else "developing" if count < 5 else "established",
+                "confidence": _confidence(count, name),
                 "members": sorted(members, key=lambda item: item.get("source_name", "").casefold()),
             }
         )
@@ -190,6 +375,14 @@ def _nth(record: dict[str, Any], name: str, ordinal: int) -> dict[str, Any] | No
 def _milestone_keys(family: dict[str, Any]) -> list[tuple[str, int]]:
     base = [("Barracks", 1), ("Refinery", 1), ("Reaper", 1), ("CommandCenter", 1),
             ("Factory", 1), ("Starport", 1), ("CommandCenter", 2)]
+    support = family["signature"].get("factory_support")
+    if support in {"WidowMine", "SiegeTank", "Cyclone", "Hellion"}:
+        base.append((support, 1))
+    first_air = family["signature"]["first_air"].removesuffix(" first")
+    if first_air in AIR_UNITS:
+        base.append((first_air, 1))
+    if family["matchup"] != "TvZ":
+        return list(dict.fromkeys(base))
     transition = family["signature"]["transition"]
     if "Tank" in transition:
         base.extend([("SiegeTank", 1), ("SiegeTank", 2)])
@@ -197,10 +390,7 @@ def _milestone_keys(family: dict[str, Any]) -> list[tuple[str, int]]:
         base.extend([("WidowMine", 1), ("WidowMine", 2)])
     if "Cyclone" in transition:
         base.extend([("Cyclone", 1), ("Cyclone", 2)])
-    first_air = family["signature"]["first_air"].removesuffix(" first")
-    if first_air in AIR_UNITS:
-        base.append((first_air, 1))
-    return base
+    return list(dict.fromkeys(base))
 
 
 def _record_distance(left: dict[str, Any], right: dict[str, Any], keys: list[tuple[str, int]]) -> float:
@@ -247,7 +437,7 @@ def _keep_plan_action(action: dict[str, Any], family: dict[str, Any]) -> bool:
         return False
     if name in STRUCTURES or _is_upgrade(name):
         return True
-    if name == "Reaper" and family["signature"]["opening"] == "2 Rax":
+    if name == "Reaper" and family["signature"]["opening"].startswith("2 Rax"):
         return ordinal <= 6
     return ordinal <= UNIT_LIMITS.get(name, 0)
 
@@ -255,8 +445,13 @@ def _keep_plan_action(action: dict[str, Any], family: dict[str, Any]) -> bool:
 def _plan_horizon(family: dict[str, Any], representative: dict[str, Any]) -> int:
     keys = _milestone_keys(family)
     observed = [item["loop"] for name, ordinal in keys if (item := _nth(representative, name, ordinal))]
-    endpoint = max(observed, default=7 * 60 * LOOPS_PER_SECOND)
-    return round(max(7 * 60 * LOOPS_PER_SECOND, min(endpoint + 45 * LOOPS_PER_SECOND, 9 * 60 * LOOPS_PER_SECOND)))
+    minimum_minutes = {"TvZ": 7, "TvP": 7, "TvT": 7.5}[family["matchup"]]
+    maximum_minutes = {"TvZ": 9, "TvP": 9, "TvT": 10}[family["matchup"]]
+    endpoint = max(observed, default=minimum_minutes * 60 * LOOPS_PER_SECOND)
+    return round(max(
+        minimum_minutes * 60 * LOOPS_PER_SECOND,
+        min(endpoint + 45 * LOOPS_PER_SECOND, maximum_minutes * 60 * LOOPS_PER_SECOND),
+    ))
 
 
 def _format_time(loop: int | float) -> str:
@@ -332,6 +527,16 @@ def _clock_benchmarks(family: dict[str, Any], horizon: int) -> list[dict[str, An
 
 def _milestone_specs(family: dict[str, Any]) -> list[tuple[str, int, str]]:
     specs = [("CommandCenter", 1, "Natural Command Center starts"), ("Factory", 1, "Factory starts")]
+    if family["matchup"] != "TvZ":
+        support = family["signature"].get("factory_support")
+        first_air = family["signature"]["first_air"].removesuffix(" first")
+        if support in {"WidowMine", "SiegeTank", "Cyclone", "Hellion"}:
+            specs.append((support, 1, f"First {DISPLAY_NAMES.get(support, support)} starts"))
+        if first_air in AIR_UNITS:
+            specs.append((first_air, 1, f"First {first_air} starts"))
+        if family["signature"]["third_base"] == "Fast 3CC":
+            specs.append(("CommandCenter", 2, "Third Command Center starts"))
+        return list(dict.fromkeys(specs))
     first_air = family["signature"]["first_air"].removesuffix(" first")
     if first_air in AIR_UNITS:
         specs.append((first_air, 1, f"First {first_air} starts"))
@@ -375,6 +580,7 @@ def derive_family(
     family: dict[str, Any],
     *,
     action_priors: dict[tuple[str, int], list[dict[str, Any]]] | None = None,
+    response_priors: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Add the accepted representative-spine plan to a discovered family."""
 
@@ -439,13 +645,27 @@ def derive_family(
             "plain_text": "\n".join(lines),
             "clock_benchmarks": _clock_benchmarks(family, horizon),
             "milestone_benchmarks": _milestone_benchmarks(family),
+            "response_rarity": response_priors or _response_rates(
+                family["members"], family["matchup"]
+            ),
         }
     )
     return result
 
 
+def _response_rates(records: Iterable[dict[str, Any]], matchup: str) -> dict[str, float]:
+    records = list(records)
+    if not records:
+        return {name: 0.0 for name in PROFILE_REACTIONS[matchup]}
+    return {
+        name: sum(bool(_occurrences(_execution(record)["actions"], name)) for record in records) / len(records)
+        for name in PROFILE_REACTIONS[matchup]
+    }
+
+
 def analyze_reference_collection(records: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Discover and derive all TvZ families with same-patch sparse-family priors."""
+    """Discover all Matchup families with same-partition sparse evidence."""
+    records = list(records)
     families = discover_build_families(records)
     by_partition: defaultdict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for family in families:
@@ -453,15 +673,21 @@ def analyze_reference_collection(records: Iterable[dict[str, Any]]) -> list[dict
     result = []
     for family in families:
         priors: defaultdict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
-        for peer in by_partition[(family["matchup"], family["patch"])]:
+        peers = by_partition[(family["matchup"], family["patch"])]
+        for peer in peers:
             for member in peer["members"]:
                 for action in _indexed_actions(member):
                     priors[(action["name"], action["ordinal"])].append(action)
-        result.append(derive_family(family, action_priors=priors))
+        partition_records = [member for peer in peers for member in peer["members"]]
+        result.append(derive_family(
+            family,
+            action_priors=priors,
+            response_priors=_response_rates(partition_records, family["matchup"]),
+        ))
     return result
 
 
-def _adaptation_point(record: dict[str, Any]) -> dict[str, Any] | None:
+def _adaptation_point(record: dict[str, Any], family: dict[str, Any]) -> dict[str, Any] | None:
     execution = _execution(record)
     duration_loop = round(record.get("metadata", {}).get("duration_seconds", 0) * LOOPS_PER_SECOND)
     deaths = [
@@ -494,8 +720,14 @@ def _adaptation_point(record: dict[str, Any]) -> dict[str, Any] | None:
                 reasons.append(f"{structures[0]['unit_type']} lost or cancelled")
             return {"loop": loop, "time": _format_time(loop), "confidence": "high", "reasons": reasons}
 
-    uncommon = {"Bunker", "MissileTurret", "SensorTower"}
-    reactions = [action for action in execution.get("actions", []) if action.get("name") in uncommon]
+    rarity = family.get("response_rarity") or _response_rates(
+        family.get("members", []), family["matchup"]
+    )
+    uncommon = {name for name, frequency in rarity.items() if frequency < 0.25}
+    reactions = [
+        action for action in execution.get("actions", [])
+        if _action_name(action.get("name")) in uncommon
+    ]
     commands = execution.get("commands", [])
     cancellations = [item for item in commands if "Cancel" in (item.get("ability_name") or "")]
     if len(reactions) >= 2 or (reactions and cancellations):
@@ -504,7 +736,10 @@ def _adaptation_point(record: dict[str, Any]) -> dict[str, Any] | None:
             "loop": loop,
             "time": _format_time(loop),
             "confidence": "medium",
-            "reasons": ["committed uncommon defensive response with cancellation"],
+            "reasons": [
+                "committed defensive response uncommon in this Matchup and patch"
+                + (" with cancellation" if cancellations else "")
+            ],
         }
     return None
 
@@ -538,7 +773,7 @@ def coach_player_replay(
 ) -> dict[str, Any]:
     """Compare one Player execution with a selected family and diagnose one cause."""
 
-    automatic = _adaptation_point(player_record)
+    automatic = _adaptation_point(player_record, family)
     if adaptation_override == "dismiss":
         adaptation = None
     elif isinstance(adaptation_override, int):
