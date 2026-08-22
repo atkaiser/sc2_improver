@@ -16,6 +16,10 @@ A StarCraft II replay containing a professional player's execution that may be u
 
 A replay containing the Player's Terran Build Execution for comparison with an explicitly selected Build Family. It may come from any game format or opponent composition, including team games. Its balance patch must remain compatible with the selected family.
 
+## Replay Watch
+
+A Player-armed request to detect newly completed Practice Replays across all of the Player's StarCraft II replay folders and compare them with a selected Build Family at a selected Tolerance Level. A one-shot watch stops after the next detected replay succeeds or fails; a continuous watch keeps accepting new replays until the Player stops it or any detected replay fails.
+
 ## Replay Collection
 
 A Player-supplied set of Pro Replays from which the tool discovers and summarizes Build Families.
@@ -27,6 +31,10 @@ The Player's durable, managed set of imported replay files and their current str
 ## Build Family
 
 A group of strategically equivalent professional executions for one Matchup. A family includes the intended strategic transition, not merely a shared opening. Members may differ in harmless reactions and ordering details while sharing that commitment. Executions from different Matchups never belong to the same family.
+
+## Family Replay
+
+A distinct Pro Replay containing one or more Build Executions that belong to a Build Family. A family presents each replay once even when several of its participants contributed member executions.
 
 ## Build Execution
 

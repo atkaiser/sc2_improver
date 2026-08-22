@@ -58,6 +58,18 @@ class StoredExecution:
     record: dict
 
 
+@dataclass(frozen=True)
+class FamilyReplay:
+    content_sha256: str
+    source_name: str
+    managed_path: Path | None
+    player_names: tuple[str, ...]
+    map_name: str
+    played_at: str
+    representative: bool
+    available: bool
+
+
 class ReplayLibrary:
     """Own replay files and current structured analysis beneath one root."""
 
@@ -425,6 +437,46 @@ class ReplayLibrary:
 
     def get_family(self, key: str) -> dict | None:
         return next((family for family in self.list_families() if family["key"] == key), None)
+
+    def list_family_replays(self, key: str) -> list[FamilyReplay]:
+        """Return each distinct replay that contributed to a Build Family."""
+        family = self.get_family(key)
+        if not family:
+            return []
+        representative_sha = (family.get("representative") or {}).get("content_sha256")
+        grouped: dict[str, list[dict]] = {}
+        for member in family.get("members", []):
+            content_sha256 = member.get("content_sha256")
+            if content_sha256:
+                grouped.setdefault(content_sha256, []).append(member)
+        result = []
+        for content_sha256, members in grouped.items():
+            replay = self.get_replay(content_sha256)
+            metadata = (replay.record.get("metadata") if replay else None) or (
+                members[0].get("metadata") or {}
+            )
+            player_names = tuple(sorted({
+                (member.get("player") or {}).get("name", "Unknown") for member in members
+            }))
+            managed_path = replay.managed_path if replay else None
+            result.append(FamilyReplay(
+                content_sha256=content_sha256,
+                source_name=replay.source_name if replay else members[0].get("source_name", "Replay"),
+                managed_path=managed_path,
+                player_names=player_names,
+                map_name=metadata.get("map") or "Unknown map",
+                played_at=metadata.get("played_at") or "Unknown date",
+                representative=content_sha256 == representative_sha,
+                available=bool(managed_path and managed_path.is_file()),
+            ))
+        return sorted(
+            result,
+            key=lambda item: (
+                not item.representative,
+                item.played_at,
+                item.source_name.casefold(),
+            ),
+        )
 
     def save_analysis(
         self, replay_sha256: str, execution_id: str, family_key: str,

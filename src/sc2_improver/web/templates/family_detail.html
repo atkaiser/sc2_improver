@@ -16,6 +16,26 @@
     {% for benchmark in family.milestone_benchmarks %}<h3>{{ benchmark.name }}</h3><p>{{ benchmark.supply|observed_range }} supply · about {{ benchmark.time|join:"–" }}</p>{% include "_benchmark_state.html" with state=benchmark %}{% empty %}<p class="muted">No milestone samples available.</p>{% endfor %}
   </aside>
 </div>
+<section class="panel">
+  <h2>Family replays</h2>
+  <p class="muted">Download one original replay to watch in StarCraft II.</p>
+  <table>
+    <thead><tr><th>Replay</th><th>Player</th><th>Map</th><th>Played</th><th></th></tr></thead>
+    <tbody>
+    {% for replay in family_replays %}
+      <tr>
+        <td>{{ replay.source_name }}{% if replay.representative %}<br><strong>Representative</strong>{% endif %}</td>
+        <td>{{ replay.player_names|join:", " }}</td>
+        <td>{{ replay.map_name }}</td>
+        <td>{{ replay.played_at }}</td>
+        <td>{% if replay.available %}<a href="replays/{{ replay.content_sha256 }}/download/">Download</a>{% else %}<span class="muted">Unavailable</span>{% endif %}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="5" class="muted">No replay files are available for this family.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
 <details class="panel"><summary>Why this is one Build Family</summary><p><strong>Opening:</strong> {{ family.signature.opening }}</p>{% if family.signature.package %}<p><strong>Committed package:</strong> {{ family.signature.package }}</p>{% endif %}<p><strong>Transition or follow-up:</strong> {{ family.signature.transition }}</p><p><strong>First air:</strong> {{ family.signature.first_air }}</p>{% if family.signature.factory_support %}<p><strong>Factory support:</strong> {{ family.signature.factory_support }}</p>{% endif %}<p><strong>Expansion posture:</strong> {{ family.signature.third_base }}</p><p class="muted">Defensive-response rarity is learned from {{ family.matchup }} executions on this patch and used when proposing an Adaptation Point.</p></details>
 <details class="panel"><summary>Correct this organization</summary><h3>Rename</h3><form method="post" action="correct/">{% csrf_token %}<input type="hidden" name="kind" value="rename"><input name="name" value="{{ family.name }}" required> <button>Rename</button></form>{% if alternatives %}<h3>Merge</h3><form method="post" action="correct/">{% csrf_token %}<input type="hidden" name="kind" value="merge"><select name="other_key">{% for item in alternatives %}<option value="{{ item.key }}">{{ item.name }}</option>{% endfor %}</select> <button>Merge families</button></form>{% endif %}{% if family.member_count > 1 %}<h3>Split selected executions</h3><form method="post" action="correct/">{% csrf_token %}<input type="hidden" name="kind" value="split"><p><input name="name" placeholder="Optional split name"></p>{% for replay in family.members %}<label><input type="checkbox" name="member_execution_id" value="{{ replay.execution_id }}"> {{ replay.source_name }} · {{ replay.player.name }}</label><br>{% endfor %}<p><button>Split selection</button></p></form>{% endif %}</details>
 <p><a href="/practice/">Practice this build →</a></p>

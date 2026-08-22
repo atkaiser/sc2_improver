@@ -28,6 +28,17 @@ The four stages are:
 4. Review one earliest Meaningful Divergence, its causal evidence, the automatic
    Adaptation Point, and timestamp benchmarks.
 
+On the Practice page, **Analyze the next replay** watches every standard
+StarCraft II `Replays/Multiplayer` directory on the computer. One-shot mode stops
+after the next replay succeeds or fails. Continuous mode keeps analyzing new
+replays until you stop it or one replay fails. Leave the local server running;
+the Practice page keeps the current watch and its detected-replay queue across
+navigation and refreshes.
+
+Each Build Family page lists its distinct source replays with the representative
+first. Use the Download link beside one replay to save that original
+`.SC2Replay` file for viewing in StarCraft II.
+
 Each Matchup uses its own deterministic Build Family profile while sharing the
 participant-aware replay library, Build Plans, Benchmarks, learned tolerances,
 Adaptation Points, and Meaningful Divergence diagnosis. See

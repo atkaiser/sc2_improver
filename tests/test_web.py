@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from django.test import Client
+from django.test import Client, override_settings
 
 from sc2_improver.library import ReplayLibrary
 from sc2_improver.replay_adapter import EXTRACTION_SCHEMA_VERSION
 from sc2_improver.web.bootstrap import configure_django
+from sc2_improver.watch import replay_watch_registry
+from tests.support import terran_replay_record, watch_family
 
 
 def test_four_stage_local_workflow_is_navigable(tmp_path: Path) -> None:
@@ -251,3 +253,253 @@ def test_practice_flow_accepts_a_terran_execution_from_a_team_replay(
 
     assert analyzed.status_code == 302
     assert analyzed.url.startswith("/review/")
+
+
+def test_practice_page_starts_and_stops_one_active_replay_watch(tmp_path: Path) -> None:
+    data_root = tmp_path / "data"
+    replay_dir = tmp_path / "Accounts" / "profile" / "Replays" / "Multiplayer"
+    replay_dir.mkdir(parents=True)
+    configure_django(data_root, migrate=True)
+    store = ReplayLibrary(data_root, parser=lambda _path: {})
+    store.replace_families([watch_family()], analysis_version=1)
+
+    with override_settings(SC2_IMPROVER_REPLAY_DIRS=[replay_dir]):
+        client = Client()
+        started = client.post("/practice/watch/start/", {
+            "family_key": "watch-family",
+            "difficulty": "hard",
+            "mode": "one-shot",
+        })
+        page = client.get("/practice/")
+
+        assert started.status_code == 302
+        assert started.url == "/practice/"
+        assert b"Watching all 1 SC2 replay folder" in page.content
+        assert b"One-shot" in page.content
+        assert b"Stop watching" in page.content
+
+        already_active = client.post("/practice/watch/start/", {
+            "family_key": "watch-family",
+            "difficulty": "normal",
+            "mode": "continuous",
+        })
+        assert already_active.status_code == 409
+        assert b"A Replay Watch is already active" in already_active.content
+
+        stopped = client.post("/practice/watch/stop/")
+        stopped_page = client.get("/practice/")
+
+    assert stopped.status_code == 302
+    assert b"Stop watching" not in stopped_page.content
+
+
+def test_family_lists_unique_replays_representative_first_and_downloads_one(
+    tmp_path: Path,
+) -> None:
+    data_root = tmp_path / "data"
+    configure_django(data_root, migrate=True)
+    player = {"id": 1, "name": "Pro", "actual_race": "Terran"}
+
+    def parser(path: Path) -> dict:
+        return {
+            "extraction_schema_version": EXTRACTION_SCHEMA_VERSION,
+            "status": "success",
+            "metadata": {
+                "matchup": "TvT", "release": "5.0.16", "map": "Oceanborn",
+                "played_at": "2026-08-20T12:00:00",
+            },
+            "players": [player],
+            "executions": [{"player_id": 1, "player": player, "actions": []}],
+        }
+
+    store = ReplayLibrary(data_root, parser=parser)
+    first_path = tmp_path / "first.SC2Replay"
+    representative_path = tmp_path / "representative.SC2Replay"
+    outside_path = tmp_path / "outside.SC2Replay"
+    first_path.write_bytes(b"first replay")
+    representative_path.write_bytes(b"representative replay")
+    outside_path.write_bytes(b"outside replay")
+    first_sha = store.import_path(first_path, kind="reference").content_sha256[0]
+    representative_sha = store.import_path(
+        representative_path, kind="reference"
+    ).content_sha256[0]
+    outside_sha = store.import_path(outside_path, kind="reference").content_sha256[0]
+    executions = {item.replay_sha256: item.record for item in store.list_executions()}
+    store.replace_families([{
+        "key": "download-family", "name": "Download family", "matchup": "TvT",
+        "patch": "5.0.16", "confidence": "established", "member_count": 3,
+        "members": [
+            executions[first_sha], executions[representative_sha], executions[first_sha],
+        ],
+        "representative": executions[representative_sha],
+        "plan": [], "plain_text": "", "horizon_time": "7:00",
+        "clock_benchmarks": [], "milestone_benchmarks": [],
+        "signature": {
+            "opening": "Reaper Expand", "transition": "Bio Tank",
+            "first_air": "Medivac first", "third_base": "Two-base first",
+        },
+    }], analysis_version=1)
+    client = Client()
+
+    detail = client.get("/families/download-family/")
+
+    assert detail.status_code == 200
+    assert b"Family replays" in detail.content
+    replay_panel = detail.content.split(b"<h2>Family replays</h2>", 1)[1].split(
+        b"</section>", 1
+    )[0]
+    assert replay_panel.count(b"first.SC2Replay") == 1
+    assert replay_panel.count(b"representative.SC2Replay") == 1
+    assert replay_panel.index(b"representative.SC2Replay") < replay_panel.index(
+        b"first.SC2Replay"
+    )
+    assert b"Representative" in replay_panel
+
+    downloaded = client.get(
+        f"/families/download-family/replays/{representative_sha}/download/"
+    )
+    assert downloaded.status_code == 200
+    assert b"".join(downloaded.streaming_content) == b"representative replay"
+    assert "representative.SC2Replay" in downloaded.headers["Content-Disposition"]
+
+    not_a_member = client.get(
+        f"/families/download-family/replays/{outside_sha}/download/"
+    )
+    assert not_a_member.status_code == 404
+
+
+def test_one_shot_watch_status_points_to_analysis_and_queue_survives_navigation(
+    tmp_path: Path,
+) -> None:
+    data_root = tmp_path / "data"
+    replay_dir = tmp_path / "Replays" / "Multiplayer"
+    replay_dir.mkdir(parents=True)
+    configure_django(data_root, migrate=True)
+    store = ReplayLibrary(data_root, parser=lambda _path: terran_replay_record())
+    store.replace_families([watch_family()], analysis_version=1)
+    watch = replay_watch_registry.start(
+        store,
+        replay_dirs=[replay_dir],
+        family_key="watch-family",
+        difficulty="normal",
+        mode="one-shot",
+        poll_interval=3600,
+    )
+    (replay_dir / "ladder-game.SC2Replay").write_bytes(b"ladder game")
+    watch.poll()
+    watch.poll()
+
+    client = Client()
+    status = client.get("/practice/watch/status/")
+    page = client.get("/practice/")
+
+    assert status.status_code == 200
+    assert status.json()["active"] is False
+    assert status.json()["next_url"].startswith("/review/")
+    assert status.json()["queue_size"] == 1
+    assert b"ladder-game.SC2Replay" in page.content
+    assert b"Open analysis" in page.content
+
+
+def test_watched_team_replay_uses_participant_selection_then_completes_queue(
+    tmp_path: Path,
+) -> None:
+    data_root = tmp_path / "data"
+    replay_dir = tmp_path / "Replays" / "Multiplayer"
+    replay_dir.mkdir(parents=True)
+    configure_django(data_root, migrate=True)
+    players = [
+        {"id": 1, "name": "Me", "actual_race": "Terran"},
+        {"id": 2, "name": "Other Terran", "actual_race": "Terran"},
+    ]
+    store = ReplayLibrary(
+        data_root, parser=lambda _path: terran_replay_record(players=players)
+    )
+    store.replace_families([watch_family()], analysis_version=1)
+    watch = replay_watch_registry.start(
+        store,
+        replay_dirs=[replay_dir],
+        family_key="watch-family",
+        difficulty="normal",
+        mode="one-shot",
+        poll_interval=3600,
+    )
+    (replay_dir / "team-game.SC2Replay").write_bytes(b"team game")
+    watch.poll()
+    watch.poll()
+
+    client = Client()
+    selection_url = client.get("/practice/watch/status/").json()["next_url"]
+    queue_page = client.get("/practice/")
+    selection = client.get(selection_url)
+
+    assert b"Choose participant" in queue_page.content
+    assert selection.status_code == 200
+    assert b"Which Terran player are you?" in selection.content
+    assert b"Me" in selection.content and b"Other Terran" in selection.content
+
+    replay = store.list_replays(kind="player")[0]
+    me = next(item for item in store.list_executions(kind="player") if item.player_name == "Me")
+    analyzed = client.post("/practice/", {
+        "family_key": "watch-family",
+        "replay_sha256": replay.content_sha256,
+        "execution_id": me.execution_id,
+        "difficulty": "normal",
+    })
+
+    assert analyzed.status_code == 302
+    assert watch.snapshot()["queue"][0]["status"] == "analyzed"
+    assert watch.snapshot()["queue"][0]["review_url"] == analyzed.url
+
+
+def test_participant_selection_analysis_failure_stops_continuous_watch(
+    tmp_path: Path,
+) -> None:
+    data_root = tmp_path / "data"
+    replay_dir = tmp_path / "Replays" / "Multiplayer"
+    replay_dir.mkdir(parents=True)
+    configure_django(data_root, migrate=True)
+    players = [
+        {"id": 1, "name": "Me", "actual_race": "Terran"},
+        {"id": 2, "name": "Other Terran", "actual_race": "Terran"},
+    ]
+    store = ReplayLibrary(
+        data_root,
+        parser=lambda _path: terran_replay_record(
+            players=players,
+            actions=[{"name": "SupplyDepot", "loop": 100, "supply": 14}],
+        ),
+    )
+    store.replace_families([
+        watch_family(
+            key="broken-family",
+            name="Broken build",
+            plan=[{"name": "SupplyDepot"}],
+        )
+    ], analysis_version=1)
+    watch = replay_watch_registry.start(
+        store,
+        replay_dirs=[replay_dir],
+        family_key="broken-family",
+        difficulty="normal",
+        mode="continuous",
+        poll_interval=3600,
+    )
+    (replay_dir / "team-game.SC2Replay").write_bytes(b"team game")
+    watch.poll()
+    watch.poll()
+    replay = store.list_replays(kind="player")[0]
+    me = next(item for item in store.list_executions(kind="player") if item.player_name == "Me")
+
+    response = Client().post("/practice/", {
+        "family_key": "broken-family",
+        "replay_sha256": replay.content_sha256,
+        "execution_id": me.execution_id,
+        "difficulty": "normal",
+    })
+
+    assert response.status_code == 400
+    state = watch.snapshot()
+    assert state["active"] is False
+    assert state["queue"][0]["status"] == "failed"
+    assert state["queue"][0]["message"]
